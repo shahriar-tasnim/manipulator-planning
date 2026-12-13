@@ -107,26 +107,96 @@ python scripts/compare_smoothing.py --robot xarm7 --out results/xarm7
 bash scripts/run_all.sh
 ```
 
+## Benchmark protocol
+
+What a run has to do to count as solved, and what is held equal so the planners can be compared.
+
+**The query.** Each arm × scene pair has one start and one goal for the tool. Inverse
+kinematics turns them into joint angles once, with a fixed random seed, and rejects any
+solution in collision. Every planner then solves exactly that pair of joint configurations.
+
+**A run counts as solved** when the planner returns a path within the 10 s limit and:
+
+* every waypoint is within the joint limits and free of collisions, both with obstacles
+  and between the arm's own links, with every obstacle grown by 1 cm;
+* every straight segment between waypoints passes the same check at steps of at most
+  0.025 rad per joint, so a path can't jump through an obstacle between two valid waypoints.
+
+The benchmark itself doesn't run the paths in physics. As a separate check, 900 planned
+paths (the post-processing comparison and the viewer data) were time-parameterised and
+executed on the arms' servos in MuJoCo: none touched an obstacle, and the largest tracking
+error was 0.0076 rad.
+
+**Held equal for every planner**
+
+| | |
+|---|---|
+| Collision checker | one `PlanningEnv` per arm and scene: same model, padding and edge resolution, so collision-check counts compare across planners |
+| Time budget | 10 s per run. RRT\* and Informed RRT\* keep improving for up to 2 s after their first path, inside the same 10 s; time to first path and total time are recorded separately |
+| Trials | seeds 0–9 for every randomised planner. Dijkstra, A\* and weighted A\* have no randomness and run once |
+| Post-processing | the same 300 shortcutting iterations, seeded by the run's seed. Lengths are reported before and after, so smoothing can't hide a poor planner |
+| Parameters | each planner's defaults (`defaults = dict(...)` in `mpbench/planners/`); none was tuned per arm or scene |
+| Machine | all timings from one 2-core cloud machine |
+
+**What is reported**
+
+* **Success rate** counts every run, failures included, with a 95% Wilson interval
+  ([`mpbench/stats.py`](mpbench/stats.py)). With 10 or 50 runs the interval is wide:
+  7/50 means anywhere from 7% to 26%.
+* **Time to first path, path length and collision checks** are medians over the successful
+  runs (with the interquartile range in the charts). `benchmark.csv` also records total
+  time, path length at the tool, clearance and waypoints for every run.
+* **Collision checks** measure effort independently of the computer. Wall-clock times only
+  compare within one machine, so rerun on yours before comparing with these numbers.
+
+**How to read the comparisons**
+
+* **Compare success rates with their intervals.** In the window scene Informed RRT\* solved
+  18/50 and RRT\* 15/50, but the intervals (24–50% and 19–44%) overlap almost completely, so
+  this doesn't show that informed sampling helps there. Overlap doesn't prove two planners
+  are equal either: for a claim, run more seeds or a two-proportion test.
+* **Medians come from different subsets** when success rates differ: a planner that only
+  solves the easy seeds can look fast.
+* **For time or path length**, use a rank test (Mann–Whitney U) on
+  `results/<robot>/benchmark.csv` rather than comparing medians by eye.
+
+**Limits**
+
+* **One query per arm and scene.** A different start or goal, or a slightly moved obstacle,
+  can change a planner's result. Standard suites such as OMPL's Planner Arena and
+  MotionBenchMaker use many queries per scene.
+* **One time limit.** Rankings, in the window scene especially, may change with more time.
+* **Default parameters.** A tuned PRM or RRT\* might do better; this compares the planners
+  as configured here.
+* **One grid resolution** (0.2 rad) for Dijkstra and A\*; their results depend on it.
+
+More trials, a longer limit or longer refinement:
+
+```bash
+python scripts/benchmark.py --robot panda --trials 30 --time-limit 30 --refine-time 5 --out results/panda_30s
+```
+
 ## Results
 
 ![Success heatmap](results/overview.png)
 
 Solved runs over all five arms (10 seeds × 5 arms = 50 runs; grid planners have no
-randomness and run once per arm), with the median time to the first path:
+randomness and run once per arm), the 95% interval for the success rate, and the median
+time to the first path. See [Benchmark protocol](#benchmark-protocol) for what counts as solved.
 
 | planner | tabletop | shelf | window |
 |---|---|---|---|
-| RRT | 40/50 · 814 ms | 7/50 · 992 ms | 2/50 · 2.5 s |
-| RRT-Connect | **50/50 · 2 ms** | **50/50 · 45 ms** | **50/50 · 188 ms** |
-| RRT* | 44/50 · 42 ms | 37/50 · 1.3 s | 15/50 · 2.7 s |
-| Informed RRT* | 43/50 · 33 ms | 37/50 · 1.3 s | 18/50 · 2.7 s |
-| PRM | 47/50 · 1.1 s | 8/50 · 3.1 s | 4/50 · 4.5 s |
-| Lazy PRM | 50/50 · 211 ms | 17/50 · 1.5 s | 8/50 · 1.4 s |
-| STOMP | 50/50 · 379 ms | 0/50 | 0/50 |
-| RRT-Connect + STOMP | 50/50 · 2 ms | 50/50 · 53 ms | 50/50 · 174 ms |
-| Dijkstra | 0/5 | 0/5 | 0/5 |
-| A* | 5/5 · 89 ms | 2/5 · 7.0 s | 4/5 · 5.5 s |
-| Weighted A* | 5/5 · 53 ms | 5/5 · 643 ms | 5/5 · 763 ms |
+| RRT | 40/50 (67–89%) · 814 ms | 7/50 (7–26%) · 992 ms | 2/50 (1–13%) · 2.5 s |
+| RRT-Connect | 50/50 (93–100%) · 2 ms | 50/50 (93–100%) · 45 ms | 50/50 (93–100%) · 188 ms |
+| RRT* | 44/50 (76–94%) · 42 ms | 37/50 (60–84%) · 1.3 s | 15/50 (19–44%) · 2.7 s |
+| Informed RRT* | 43/50 (74–93%) · 33 ms | 37/50 (60–84%) · 1.3 s | 18/50 (24–50%) · 2.7 s |
+| PRM | 47/50 (84–98%) · 1.1 s | 8/50 (8–29%) · 3.1 s | 4/50 (3–19%) · 4.5 s |
+| Lazy PRM | 50/50 (93–100%) · 211 ms | 17/50 (22–48%) · 1.5 s | 8/50 (8–29%) · 1.4 s |
+| STOMP | 50/50 (93–100%) · 379 ms | 0/50 (0–7%) | 0/50 (0–7%) |
+| RRT-Connect + STOMP | 50/50 (93–100%) · 2 ms | 50/50 (93–100%) · 53 ms | 50/50 (93–100%) · 174 ms |
+| Dijkstra | 0/5 (0–43%) | 0/5 (0–43%) | 0/5 (0–43%) |
+| A* | 5/5 (57–100%) · 89 ms | 2/5 (12–77%) · 7.0 s | 4/5 (38–96%) · 5.5 s |
+| Weighted A* | 5/5 (57–100%) · 53 ms | 5/5 (57–100%) · 643 ms | 5/5 (57–100%) · 763 ms |
 
 Per-arm tables, path lengths and post-processing: [`results/overview.md`](results/overview.md),
 and `results/<robot>/` for the raw CSVs and per-arm charts. 10 s limit, RRT* variants
@@ -222,6 +292,7 @@ mpbench/
   sim.py            execute a trajectory on the arm's position servos
   pipeline.py       plan -> shortcut -> time-parameterise -> execute, with metrics
   render.py         offscreen rendering, path trail, MP4 writer
+  stats.py          Wilson confidence interval for success rates
 scripts/            demo, view, compare_video, benchmark, compare_smoothing,
                     overview, export_web, run_all.sh
 tests/              pytest suite (every arm × scene, every planner family, execution)

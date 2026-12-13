@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 
 from mpbench.planners import PLANNERS  # noqa: E402
 from mpbench.scenes import SCENES  # noqa: E402
+from mpbench.stats import fmt_ci  # noqa: E402
 
 ORDER = ["rrt", "rrt_connect", "rrt_star", "informed_rrt_star", "prm", "lazy_prm", "stomp",
          "rrt_connect_stomp", "dijkstra", "astar", "weighted_astar"]
@@ -110,21 +111,22 @@ def summarise(rows):
 def write_summary(summary, scenes, planners, path, meta):
     lines = [f"# Benchmark summary\n\n{meta}\n",
              "Medians over successful runs. Path lengths are joint-space (rad); "
-             "`raw` is the planner's own output, `shortcut` after 300 shortcutting iterations.\n"]
+             "`raw` is the planner's own output, `shortcut` after 300 shortcutting iterations. "
+             "`95% CI` is the Wilson interval for the success rate.\n"]
     for s in scenes:
         lines.append(f"\n## {s}\n")
-        lines.append("| planner | success | time to first path | raw length | shortcut length | collision checks |")
-        lines.append("|---|---:|---:|---:|---:|---:|")
+        lines.append("| planner | success | 95% CI | time to first path | raw length | shortcut length | collision checks |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|")
         for p in planners:
             st = summary.get((s, p))
             if st is None:
                 continue
             if st["n_ok"] == 0:
-                lines.append(f"| {p} | 0/{st['n']} | – | – | – | – |")
+                lines.append(f"| {p} | 0/{st['n']} | {fmt_ci(0, st['n'])} | – | – | – | – |")
                 continue
             t = st["t"][0]
             ts = f"{t * 1000:.0f} ms" if t < 1 else f"{t:.2f} s"
-            lines.append(f"| {p} | {st['n_ok']}/{st['n']} | {ts} | {st['raw'][0]:.2f} | "
+            lines.append(f"| {p} | {st['n_ok']}/{st['n']} | {fmt_ci(st['n_ok'], st['n'])} | {ts} | {st['raw'][0]:.2f} | "
                          f"{st['short'][0]:.2f} | {st['checks'][0]:,.0f} |")
     det = [p for p in planners if getattr(PLANNERS.get(p), "deterministic", False)]
     if det:

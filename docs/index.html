@@ -108,6 +108,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--co2)}
 .mat td button[aria-current=true]{outline:3px solid var(--acc);outline-offset:-3px}
 .leg{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px;color:var(--ink2)}
 .leg i{display:inline-block;width:56px;height:12px;border-radius:3px;background:linear-gradient(90deg,var(--zone),var(--co2));vertical-align:middle;margin:0 6px}
+.leg .ring{display:inline-block;width:18px;height:14px;border-radius:4px;outline:3px solid var(--acc);outline-offset:-3px;background:var(--zone);vertical-align:middle;margin-right:8px}
 #smooth{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
 #smooth th,#smooth td{padding:7px 12px;text-align:right;border-bottom:1px solid var(--line)}#smooth th:first-child,#smooth td:first-child{text-align:left}
 #smooth th{font-weight:600;color:var(--ink2)}
@@ -116,7 +117,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--co2)}
  <div class="wrap">
   <h2>Every robot, scene and planner</h2>
   <p>Success out of 10 seeds with a 10 s limit, and the median time to the first path. Grid planners (Dijkstra, A*, weighted A*) have no randomness, so they run once. Click a cell to watch that combination.</p>
-  <p class="leg"><span>0%<i></i>100% solved</span><span>Cells marked with an orange ring are open in the viewer.</span></p>
+  <p class="leg"><span>Cell colour: share of runs solved, 0%<i></i>100%</span><span>Each cell: runs solved / runs, and the median time to the first path</span><span><b class="ring"></b>Orange outline: the combination playing in the 3D view above</span></p>
   <div class="mats" id="mats"></div>
   <h3 id="smh">Post-processing</h3>
   <div class="scroll"><table id="smooth"></table></div>
@@ -144,6 +145,10 @@ const PLANNERS = [['rrt', 'RRT'], ['rrt_connect', 'RRT-Connect'], ['rrt_star', '
 const VARIANTS = [['raw', 'Raw'], ['shortcut', 'Shortcut'], ['stomp', 'Shortcut + STOMP']];
 const name = (list, k) => (list.find(x => x[0] === k) || [k, k])[1];
 const S = { robot: 'xarm7', scene: 'shelf', planner: 'rrt_connect', variant: 'shortcut', playing: true, t: 0, speed: 1 };
+// 95% Wilson interval for k successes out of n, as '28–100%' (same as mpbench/stats.py)
+const wilson = (k, n, z = 1.96) => { if (!n) return '0–100%'; const p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d,
+  h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return `${k ? Math.round(100 * Math.max(0, c - h)) : 0}–${k === n ? 100 : Math.round(100 * Math.min(1, c + h))}%`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- page controls
@@ -348,7 +353,7 @@ function ui() {
   }
   $('#kpi').innerHTML = kpi.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   const cell = RES && RES[S.robot] && RES[S.robot].benchmark[`${S.scene}/${S.planner}`];
-  $('#bench').textContent = cell ? `This is seed 0. Over the benchmark: solved ${cell.ok} of ${cell.n}${cell.ok ? `, median ${fmtT(cell.time)} to the first path` : ''}.` : '';
+  $('#bench').textContent = cell ? `This is seed 0. Over the benchmark: solved ${cell.ok} of ${cell.n} (95% interval ${wilson(cell.ok, cell.n)})${cell.ok ? `, median ${fmtT(cell.time)} to the first path` : ''}.` : '';
   $('#cap').textContent = SC ? `${name(ROBOTS, S.robot)} · ${SC.description}` : '';
   location.hash !== `#${hashOf()}` && history.replaceState(null, '', `#${hashOf()}`);
   matrices(); smoothTable();

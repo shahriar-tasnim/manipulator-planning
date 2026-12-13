@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mpbench.robots import ROBOTS as _CFG  # noqa: E402
+from mpbench.stats import fmt_ci  # noqa: E402
 
 # every robot in mpbench/robots.py that has results/<robot>/, in that order
 ROBOTS = [(k, c.title) for k, c in _CFG.items()]
@@ -57,7 +58,22 @@ def main():
          f"{len(robots)} robots × {len(SCENES)} scenes × {len(PLANNERS)} planners. 10 seeds per cell (grid planners run once: "
          "they have no randomness), 10 s limit, timings from a 2-core cloud machine. Per-robot detail: `results/<robot>/`.\n",
          "![success heatmap](overview.png)\n"]
-    L.append("## Solved and median time to the first path\n")
+    L.append(f"## All {len(robots)} arms together: solved, 95% interval, median time to the first path\n")
+    L.append("Randomised planners: 10 seeds per arm. Grid planners: one run per arm, so their interval is over "
+             "arms, not seeds. The Wilson interval assumes every run has the same chance of success; pooling "
+             "arms with different chances makes it slightly wider than necessary, never narrower.\n")
+    L += ["| planner | " + " | ".join(sn for _, sn in SCENES) + " |", "|---|" + "---|" * len(SCENES)]
+    for p, pn in PLANNERS:
+        row = []
+        for s, _ in SCENES:
+            cs = [cells[r, s, p] for r, _ in robots if (r, s, p) in cells]
+            n, ok = sum(c["n"] for c in cs), sum(c["ok"] for c in cs)
+            ts = [float(x["time_to_first"]) for r, _ in robots for x in bench[r]
+                  if x["scene"] == s and x["planner"] == p and x["success"] == "True"]
+            row.append(f"{ok}/{n} ({fmt_ci(ok, n)})" + (f" · {ft(float(np.median(ts)))}" if ts else "") if n else "–")
+        L.append(f"| {pn} | " + " | ".join(row) + " |")
+    L.append("")
+    L.append("## Solved and median time to the first path, per arm\n")
     for s, sn in SCENES:
         L += [f"### {sn}\n", "| planner | " + " | ".join(n for _, n in robots) + " |", "|---|" + "---:|" * len(robots)]
         for p, pn in PLANNERS:

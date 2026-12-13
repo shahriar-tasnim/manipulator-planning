@@ -4,7 +4,25 @@
 
 ![success heatmap](overview.png)
 
-## Solved and median time to the first path
+## All 5 arms together: solved, 95% interval, median time to the first path
+
+Randomised planners: 10 seeds per arm. Grid planners: one run per arm, so their interval is over arms, not seeds. The Wilson interval assumes every run has the same chance of success; pooling arms with different chances makes it slightly wider than necessary, never narrower.
+
+| planner | Tabletop | Shelf | Window |
+|---|---|---|---|
+| RRT | 40/50 (67–89%) · 814 ms | 7/50 (7–26%) · 992 ms | 2/50 (1–13%) · 2.5 s |
+| RRT-Connect | 50/50 (93–100%) · 2 ms | 50/50 (93–100%) · 45 ms | 50/50 (93–100%) · 188 ms |
+| RRT* | 44/50 (76–94%) · 42 ms | 37/50 (60–84%) · 1.3 s | 15/50 (19–44%) · 2.7 s |
+| Informed RRT* | 43/50 (74–93%) · 33 ms | 37/50 (60–84%) · 1.3 s | 18/50 (24–50%) · 2.7 s |
+| PRM | 47/50 (84–98%) · 1.1 s | 8/50 (8–29%) · 3.1 s | 4/50 (3–19%) · 4.5 s |
+| Lazy PRM | 50/50 (93–100%) · 211 ms | 17/50 (22–48%) · 1.5 s | 8/50 (8–29%) · 1.4 s |
+| STOMP | 50/50 (93–100%) · 379 ms | 0/50 (0–7%) | 0/50 (0–7%) |
+| RRT-Connect + STOMP | 50/50 (93–100%) · 2 ms | 50/50 (93–100%) · 53 ms | 50/50 (93–100%) · 174 ms |
+| Dijkstra | 0/5 (0–43%) | 0/5 (0–43%) | 0/5 (0–43%) |
+| A* | 5/5 (57–100%) · 89 ms | 2/5 (12–77%) · 7.0 s | 4/5 (38–96%) · 5.5 s |
+| Weighted A* | 5/5 (57–100%) · 53 ms | 5/5 (57–100%) · 643 ms | 5/5 (57–100%) · 763 ms |
+
+## Solved and median time to the first path, per arm
 
 ### Tabletop
 
