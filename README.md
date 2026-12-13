@@ -16,7 +16,8 @@ combination is in the results and the 3D viewer.
 **[Open the 3D viewer](https://shahriar-tasnim.github.io/manipulator-planning/)**: pick any
 arm × scene × planner × post-processing and orbit around the recorded simulation.
 **[2D concepts](https://shahriar-tasnim.github.io/manipulator-planning/learn.html)**:
-forward and inverse kinematics and configuration-space search on a planar arm.
+forward and inverse kinematics and joint-space search on a planar arm with up to six joints,
+in an isometric 3D view.
 
 ## Highlights
 
@@ -277,7 +278,12 @@ the real arm meshes, physically based materials and soft shadows. It loads:
 Nothing is simulated in the browser. `python scripts/export_web.py` regenerates the data
 (needs `pip install -e ".[web]"`). To view it locally: `python -m http.server -d docs`
 and open http://localhost:8000. [`docs/learn.html`](docs/learn.html) is a separate,
-self-contained page on planar-arm kinematics and configuration-space search.
+self-contained page on a planar arm with 2–6 joints, drawn in an isometric 3D view (or top-down):
+forward kinematics with the DH table and frames, inverse kinematics (closed form for 2 joints,
+damped least squares with an optional hand-angle row for 3–6), and Dijkstra, A\*, weighted A\*
+and RRT-Connect in joint space. With 2 joints it shows the whole configuration space; with more
+it shows a 2-D slice and, as in the benchmark, Dijkstra and A\* run out of budget on 6 joints
+while weighted A\* and RRT-Connect solve it.
 
 ## Repository layout
 
