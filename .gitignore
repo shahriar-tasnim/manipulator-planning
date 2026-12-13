@@ -1,0 +1,21 @@
+# robot models are downloaded by setup_assets.sh
+third_party/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.venv/
+
+# videos the scripts write next to the results (regenerate them locally)
+results/*.mp4
+results/**/*.mp4
+!results/media/*.mp4
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store

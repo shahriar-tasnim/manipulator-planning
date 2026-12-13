@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mpbench"
+version = "0.3.0"
+description = "Motion-planning benchmark for robot arms in MuJoCo: 11 planners, 5 arms from MuJoCo Menagerie, executed with full physics."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "Shahriar Tasnim" }]
+keywords = ["motion planning", "robotics", "mujoco", "rrt", "prm", "stomp", "a-star", "benchmark"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["mujoco>=3.2", "numpy", "scipy", "matplotlib", "opencv-python"]
+
+[project.optional-dependencies]
+web = ["fast-simplification"]          # mesh decimation for scripts/export_web.py
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/shahriar-tasnim/manipulator-planning"
+Viewer = "https://shahriar-tasnim.github.io/manipulator-planning/"
+
+[tool.setuptools.packages.find]
+include = ["mpbench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::UserWarning"]
