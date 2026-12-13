@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Manipulator planning in MuJoCo</title>
+<meta name="claude:search" content="A 3D viewer for a robot motion-planning benchmark. Pick one of five real robot arms (xArm7, Franka Panda, UR5e, KUKA iiwa 14, Kinova Gen3), a scene (tabletop, shelf, window), one of eleven planners and a smoothing variant, then orbit around the arm as it replays a motion recorded from a MuJoCo physics simulation. Below, a success matrix covers every robot, scene and planner. Clean engineering look with a cobalt title strip and a lit 3D studio.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#101418,#e9edf8);--ink2:light-dark(#4b5466,#9ba6bf);--zone:light-dark(#eef2ff,#121a35);--line:light-dark(#d5dcf0,#28325a);--co:#1240e0;--co2:light-dark(#1240e0,#7491ff);--acc:light-dark(#e2470f,#ff7a45);--ok:light-dark(#11823b,#38d47e);--bad:light-dark(#d01c44,#ff5f82);--studio:light-dark(#f1f3f8,#0f1322);--floor:light-dark(#e3e7ef,#181d2d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h2{font-size:clamp(26px,3.4vw,36px)}h3{font-size:15px;font-family:Inter,system-ui,sans-serif;color:var(--ink2);margin:16px 0 8px}
+p{margin:10px 0;max-width:70ch}
+.band{padding-block:clamp(22px,3.5vw,48px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.seg button{flex:1 1 auto;min-height:44px;padding:0 12px;border:0;background:transparent;cursor:pointer;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--co);color:#fff}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--co);border-color:var(--co);color:#fff}
+:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
+.small{font-size:14px;color:var(--ink2)}.num{font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+
+<style>
+header{background:var(--co);color:#fff}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(30px,4.4vw,48px)}
+header p{color:#dfe6ff;margin:8px 0 0}
+header nav{display:flex;flex-wrap:wrap;gap:8px}
+header nav a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.45);border-radius:10px;padding:0 14px;min-height:44px;display:inline-flex;align-items:center}
+header nav a:hover{background:rgba(255,255,255,.12)}
+</style>
+<header class="band">
+ <div class="wrap">
+  <div><h1>Manipulator planning in MuJoCo</h1>
+  <p>Eleven motion planners on five real robot arms. Every motion here was planned, smoothed and executed in a MuJoCo physics simulation; this page replays the recording.</p></div>
+  <nav><a href="#viewer">Viewer</a><a href="#results">All results</a><a href="learn.html">2D concepts</a><a href="https://github.com/shahriar-tasnim/manipulator-planning">GitHub</a></nav>
+ </div>
+</header>
+
+<style>
+#viewer{background:var(--zone);padding-top:clamp(16px,2.4vw,28px)}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:clamp(14px,2vw,24px);align-items:start}
+@media(max-width:980px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;height:min(74vh,760px);min-height:340px;border-radius:16px;overflow:hidden;background:var(--studio)}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#msg{position:absolute;left:16px;top:16px;right:16px;font-weight:600;pointer-events:none}
+#msg span{background:var(--bg);border-radius:10px;padding:8px 12px;display:inline-block;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+#cap{position:absolute;left:16px;bottom:16px;right:16px;pointer-events:none;font-size:14px;color:var(--ink2)}
+.panel{display:grid;gap:12px}
+.panel h3{margin:4px 0 -4px}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.chips button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;text-align:left;padding:0 10px;display:flex;align-items:center;gap:8px;font-weight:500}
+.chips button i{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
+.chips button i.ok{background:var(--ok)}.chips button i.no{background:var(--bad)}
+.chips button[aria-pressed=true]{border-color:var(--co);box-shadow:inset 0 0 0 1px var(--co);background:var(--bg)}
+.play{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+input[type=range]{accent-color:var(--co2);width:100%;min-height:44px}
+select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
+.tog{display:flex;flex-wrap:wrap;gap:6px 18px}
+.tog label{display:flex;gap:8px;align-items:center;min-height:36px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--co2)}
+.kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.kpi div{background:var(--bg);border-radius:12px;padding:10px 12px}
+.kpi dt{font-size:13px;color:var(--ink2)}.kpi dd{margin:0;font:600 24px/1.2 "Space Grotesk",Inter,sans-serif;font-variant-numeric:tabular-nums}
+.kpi dd small{font:500 13px Inter,sans-serif;color:var(--ink2)}
+#bench{margin:0}
+</style>
+<section class="band" id="viewer">
+ <div class="wrap vgrid">
+  <div>
+   <div id="stage"><div id="msg"></div><div id="cap"></div></div>
+   <p class="small">Drag to orbit, scroll or pinch to zoom, right-drag to pan. Faded arms are the start (green) and goal (red) poses; the orange tube is the path of the tool point.</p>
+  </div>
+  <div class="panel">
+   <h3>Robot</h3><div class="seg" id="robots" role="group" aria-label="Robot"></div>
+   <h3>Scene</h3><div class="seg" id="scenes" role="group" aria-label="Scene"></div>
+   <h3>Planner</h3><div class="chips" id="planners" role="group" aria-label="Planner"></div>
+   <h3>Post-processing</h3><div class="seg" id="variants" role="group" aria-label="Post-processing"></div>
+   <div class="play"><button class="btn pri" id="playb">Pause</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Time"><span id="tlab" class="num small"></span></div>
+   <div class="tog"><label>Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><label><input type="checkbox" id="trail" checked> Tool path</label><label><input type="checkbox" id="ghosts" checked> Start and goal</label></div>
+   <dl class="kpi" id="kpi"></dl>
+   <p id="bench" class="small"></p>
+  </div>
+ </div>
+</section>
+
+<style>
+.mats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:clamp(14px,2vw,28px);margin-top:18px}
+.mat{border-collapse:separate;border-spacing:3px;font-variant-numeric:tabular-nums;width:100%}
+.mat th{font-weight:600;font-size:13px;color:var(--ink2);text-align:left;padding:4px 6px;white-space:nowrap}
+.mat td{padding:0}
+.mat td button{width:100%;min-width:54px;min-height:40px;border:0;border-radius:6px;cursor:pointer;font:500 14px Inter,sans-serif;padding:2px 4px;line-height:1.15}
+.mat td button small{display:block;font-size:11px;opacity:.85}
+.mat td button[aria-current=true]{outline:3px solid var(--acc);outline-offset:-3px}
+.leg{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px;color:var(--ink2)}
+.leg i{display:inline-block;width:56px;height:12px;border-radius:3px;background:linear-gradient(90deg,var(--zone),var(--co2));vertical-align:middle;margin:0 6px}
+#smooth{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
+#smooth th,#smooth td{padding:7px 12px;text-align:right;border-bottom:1px solid var(--line)}#smooth th:first-child,#smooth td:first-child{text-align:left}
+#smooth th{font-weight:600;color:var(--ink2)}
+</style>
+<section class="band" id="results">
+ <div class="wrap">
+  <h2>Every robot, scene and planner</h2>
+  <p>Success out of 10 seeds with a 10 s limit, and the median time to the first path. Grid planners (Dijkstra, A*, weighted A*) have no randomness, so they run once. Click a cell to watch that combination.</p>
+  <p class="leg"><span>0%<i></i>100% solved</span><span>Cells marked with an orange ring are open in the viewer.</span></p>
+  <div class="mats" id="mats"></div>
+  <h3 id="smh">Post-processing</h3>
+  <div class="scroll"><table id="smooth"></table></div>
+  <p class="small">Median of 10 seeds. Every method starts from the same RRT-Connect path; motion time uses the same velocity and acceleration limits (1 rad/s, 2 rad/s²).</p>
+ </div>
+</section>
+
+<style>footer{border-top:1px solid var(--line)}footer a{color:var(--co2)}</style>
+<footer class="band"><div class="wrap small">Robot models from <a href="https://github.com/google-deepmind/mujoco_menagerie">MuJoCo Menagerie</a> (each under its own licence): UFACTORY xArm7, Franka Emika Panda, Universal Robots UR5e, KUKA LBR iiwa 14 and Kinova Gen3; the last three carry a Robotiq 2F-85 gripper. Meshes are decimated for the web. Timings come from a 2-core cloud machine.</div></footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+{
+const $ = s => document.querySelector(s);
+const D = Math.PI / 180;
+const ROBOTS = [['xarm7', 'xArm7'], ['panda', 'Panda'], ['ur5e', 'UR5e'], ['iiwa14', 'iiwa 14'], ['gen3', 'Gen3']];
+const SCENES = [['tabletop', 'Tabletop'], ['shelf', 'Shelf'], ['window', 'Window']];
+const PLANNERS = [['rrt', 'RRT'], ['rrt_connect', 'RRT-Connect'], ['rrt_star', 'RRT*'], ['informed_rrt_star', 'Informed RRT*'], ['prm', 'PRM'], ['lazy_prm', 'Lazy PRM'], ['stomp', 'STOMP'], ['rrt_connect_stomp', 'RRT-Connect + STOMP'], ['dijkstra', 'Dijkstra'], ['astar', 'A*'], ['weighted_astar', 'Weighted A*']];
+const VARIANTS = [['raw', 'Raw'], ['shortcut', 'Shortcut'], ['stomp', 'Shortcut + STOMP']];
+const name = (list, k) => (list.find(x => x[0] === k) || [k, k])[1];
+const S = { robot: 'xarm7', scene: 'shelf', planner: 'rrt_connect', variant: 'shortcut', playing: true, t: 0, speed: 1 };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- page controls
+const segHTML = (list, key) => list.map(([k, v]) => `<button data-k="${k}" aria-pressed="${S[key] === k}">${v}</button>`).join('');
+$('#robots').innerHTML = segHTML(ROBOTS, 'robot');
+$('#scenes').innerHTML = segHTML(SCENES, 'scene');
+$('#variants').innerHTML = segHTML(VARIANTS, 'variant');
+$('#planners').innerHTML = PLANNERS.map(([k, v]) => `<button data-k="${k}" aria-pressed="${S.planner === k}"><i></i>${v}</button>`).join('');
+const msg = t => { $('#msg').innerHTML = t ? `<span>${esc(t)}</span>` : ''; };
+
+// ---------- data
+const cache = {};
+async function getJSON(url, label) {
+  if (cache[url]) return cache[url];
+  if (label) msg(`Loading ${label}…`);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const reader = res.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (label) msg(`Loading ${label}… ${(got / 1e6).toFixed(1)} MB`); }
+  const j = JSON.parse(await new Blob(parts).text()); cache[url] = j; return j;
+}
+
+// ---------- results first, so the tables work even without WebGL
+let RES = null;
+getJSON('data/results.json', null).then(j => { RES = j; matrices(); smoothTable(); if (RUNS) ui(); }).catch(() => {});
+
+// ---------- three.js studio
+const stage = $('#stage');
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { msg('This browser could not start WebGL, which the 3D viewer needs. The results tables below still work.'); }
+const scene = new THREE.Scene();
+if (renderer) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  stage.prepend(renderer.domElement);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture;
+}
+const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 60);
+const controls = new OrbitControls(camera, renderer ? renderer.domElement : stage);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 0.4; controls.maxDistance = 8;
+let dirty = true;
+controls.addEventListener('change', () => { dirty = true; });
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9098a8, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+sun.position.set(1.6, 3.6, 2.2); sun.target.position.set(0.35, 0.3, 0);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 9 });
+scene.add(sun, sun.target);
+const fill = new THREE.DirectionalLight(0xdfe6ff, 0.5); fill.position.set(-2, 1.5, -1.5); scene.add(fill);
+const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 96), floorMat); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(4, 40); grid.material.transparent = true; grid.material.opacity = 0.18; grid.position.y = 0.0005; scene.add(grid);
+const world = new THREE.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);   // MuJoCo is z-up
+const probe = document.createElement('i'); probe.hidden = true; document.body.append(probe);
+const css = v => { probe.style.color = `var(${v})`; return new THREE.Color(getComputedStyle(probe).color); };
+function theme() {
+  const bg = css('--studio'); scene.background = bg; scene.fog = new THREE.Fog(bg, 5, 12);
+  floorMat.color.copy(css('--floor')); grid.material.color.copy(css('--ink2'));
+  trailMat.color.copy(css('--acc')); trailMat.emissive.copy(css('--acc')).multiplyScalar(0.35); dirty = true;
+}
+const trailMat = new THREE.MeshStandardMaterial({ roughness: 0.4 });
+theme();
+
+// ---------- robots from the exported MuJoCo kinematic tree
+const geoCache = new Map(), matCache = new Map();
+const unb64 = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
+function meshGeo(R, i) {
+  const key = `${R.name}:${i}`; if (geoCache.has(key)) return geoCache.get(key);
+  const m = R.meshes[i], g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(unb64(m.v, Float32Array), 3));
+  g.setIndex(new THREE.BufferAttribute(unb64(m.f, m.wide ? Uint32Array : Uint16Array), 1));
+  const out = toCreasedNormals(g, 0.55); geoCache.set(key, out); return out;
+}
+function primGeo(t, s) {
+  switch (t) {
+    case 6: return new THREE.BoxGeometry(2 * s[0], 2 * s[1], 2 * s[2]);
+    case 2: return new THREE.SphereGeometry(s[0], 24, 16);
+    case 5: return new THREE.CylinderGeometry(s[0], s[0], 2 * s[1], 36).rotateX(Math.PI / 2);
+    case 3: return new THREE.CapsuleGeometry(s[0], 2 * s[1], 8, 18).rotateX(Math.PI / 2);
+    case 4: return new THREE.SphereGeometry(1, 24, 16).scale(s[0], s[1], s[2]);
+    default: return null;
+  }
+}
+function mat(rgba, shine, ghost) {
+  const key = ghost || `${rgba}|${shine}`; if (matCache.has(key)) return matCache.get(key);
+  const m = ghost ? new THREE.MeshStandardMaterial({ color: ghost, transparent: true, opacity: 0.1, depthWrite: false, roughness: 0.6, envMapIntensity: 0.3 })
+    : new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(rgba[0], rgba[1], rgba[2], THREE.SRGBColorSpace), roughness: 0.3 + 0.45 * (1 - shine), metalness: 0.06, envMapIntensity: 0.65, transparent: rgba[3] < 1, opacity: rgba[3] });
+  matCache.set(key, m); return m;
+}
+function buildRobot(R, ghost) {
+  const root = new THREE.Group(), tips = [], joints = [];
+  R.bodies.forEach((b, i) => {
+    const node = new THREE.Group(); node.position.fromArray(b.pos); node.quaternion.set(b.quat[1], b.quat[2], b.quat[3], b.quat[0]);
+    (b.parent >= 0 ? tips[b.parent] : root).add(node);
+    let tip = node;
+    for (const j of b.joints) {
+      const piv = new THREE.Group(), rot = new THREE.Group(), un = new THREE.Group();
+      piv.position.fromArray(j.pos); un.position.set(-j.pos[0], -j.pos[1], -j.pos[2]);
+      tip.add(piv); piv.add(rot); rot.add(un); tip = un;
+      joints.push({ type: j.type, qadr: j.qadr, axis: new THREE.Vector3().fromArray(j.axis), rot });
+    }
+    tips[i] = tip;
+    for (const g of b.geoms) {
+      const geo = g.type === 7 ? meshGeo(R, g.mesh) : primGeo(g.type, g.size); if (!geo) continue;
+      const m = new THREE.Mesh(geo, mat(g.rgba, g.shine, ghost));
+      m.position.fromArray(g.pos); m.quaternion.set(g.quat[1], g.quat[2], g.quat[3], g.quat[0]);
+      if (!ghost) m.castShadow = m.receiveShadow = true;
+      tip.add(m);
+    }
+  });
+  const ee = new THREE.Object3D(); ee.position.fromArray(R.ee.offset); tips[R.ee.body].add(ee);
+  const q = Float64Array.from(R.qpos0);
+  const set = arm => {
+    R.arm_qadr.forEach((a, i) => { q[a] = arm[i]; });
+    for (const j of joints) { if (j.type === 3) j.rot.quaternion.setFromAxisAngle(j.axis, q[j.qadr]); else if (j.type === 2) j.rot.position.copy(j.axis).multiplyScalar(q[j.qadr]); }
+  };
+  return { root, set, ee };
+}
+function obstacleMat(c) {
+  const wood = c[0] > 0.6 && c[1] < 0.5 && c[2] < 0.35, key = `obs${c}`;
+  if (matCache.has(key)) return matCache.get(key);
+  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace), roughness: wood ? 0.78 : c[0] === c[1] ? 0.55 : 0.32, metalness: wood ? 0 : 0.1, envMapIntensity: 0.5 });
+  matCache.set(key, m); return m;
+}
+function buildScene(sc) {
+  const g = new THREE.Group();
+  for (const o of sc.obstacles) {
+    const geo = o.kind === 'box' ? new THREE.BoxGeometry(2 * o.size[0], 2 * o.size[1], 2 * o.size[2]) : new THREE.CylinderGeometry(o.size[0], o.size[0], 2 * o.size[1], 40).rotateX(Math.PI / 2);
+    const m = new THREE.Mesh(geo, obstacleMat(o.rgba)); m.position.fromArray(o.pos); m.castShadow = m.receiveShadow = true; g.add(m);
+  }
+  for (const [p, c] of [[sc.start, 0x22c55e], [sc.goal, 0xe11d48]]) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.012, 20, 14), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.4 })); s.position.fromArray(p); g.add(s); }
+  return g;
+}
+
+// ---------- state: what is on stage
+let SC = null, R = null, robot = null, gStart = null, gGoal = null, obst = null, trail = null, RUNS = null, run = null, fps = 30, loadId = 0;
+function aimCamera(c) {
+  const a = c.azimuth * D, e = c.elevation * D, d = c.distance * 1.3, f = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
+  const T = ([x, y, z]) => new THREE.Vector3(x, z, -y);
+  camera.position.copy(T([c.lookat[0] - d * f[0], c.lookat[1] - d * f[1], c.lookat[2] - d * f[2]])); controls.target.copy(T(c.lookat)); controls.update(); dirty = true;
+}
+async function load(resetCam) {
+  const id = ++loadId;
+  try {
+    const [scenes, Rj, runs] = await Promise.all([getJSON('data/scenes.json', 'scenes'), getJSON(`data/robots/${S.robot}.json`, `${name(ROBOTS, S.robot)} model`), getJSON(`data/runs/${S.robot}_${S.scene}.json`, 'recorded runs')]);
+    if (id !== loadId) return;
+    msg('');
+    if (R !== Rj) {
+      for (const o of [robot, gStart, gGoal]) if (o) world.remove(o.root);
+      R = Rj; robot = buildRobot(R); gStart = buildRobot(R, 0x22c55e); gGoal = buildRobot(R, 0xe11d48);
+      world.add(robot.root, gStart.root, gGoal.root);
+    }
+    if (SC !== scenes[S.scene]) { if (obst) world.remove(obst); SC = scenes[S.scene]; obst = buildScene(SC); world.add(obst); }
+    RUNS = runs; fps = runs.fps;
+    gStart.set(runs.q_start); gGoal.set(runs.q_goal);
+    if (resetCam) aimCamera(SC.camera);
+    pick();
+  } catch (e) { if (id === loadId) msg(`Could not load data: ${e.message}. Serve the docs folder over HTTP (python -m http.server -d docs).`); }
+}
+function pick() {
+  const p = RUNS.planners[S.planner];
+  run = p && p.success ? p.variants[S.variant] : null;
+  S.t = 0;
+  document.querySelectorAll('#planners button').forEach(b => { const r = RUNS.planners[b.dataset.k]; b.querySelector('i').className = r ? (r.success ? 'ok' : 'no') : ''; });
+  if (trail) { world.remove(trail); trail.geometry.dispose(); trail = null; }
+  if (run) {
+    const pts = [], v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(world.matrixWorld).invert();
+    for (let i = 0; i < run.q.length; i += 2) { robot.set(run.q[i]); world.updateMatrixWorld(true); robot.ee.getWorldPosition(v); pts.push(v.clone().applyMatrix4(inv)); }
+    if (pts.length > 1) { trail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.min(800, pts.length * 3), 0.0045, 8), trailMat); world.add(trail); }
+  } else { robot.set(RUNS.q_start); }
+  if (!p || !p.success) msg(`${name(PLANNERS, S.planner)} found no path in ${RUNS.time_limit} s on this query.`);
+  ui(); pose(0); dirty = true;
+}
+function pose(t) {
+  if (!run) return;
+  const n = run.q.length, f = Math.min(t * fps, n - 1), i = Math.floor(f), k = f - i, a = run.q[i], b = run.q[Math.min(i + 1, n - 1)];
+  robot.set(a.map((x, j) => x + (b[j] - x) * k));
+}
+const dur = () => run ? (run.q.length - 1) / fps : 0;
+
+// ---------- panel text
+const fmtT = s => s == null ? '–' : s < 1 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(2)} s`;
+function ui() {
+  for (const [id, key] of [['#robots', 'robot'], ['#scenes', 'scene'], ['#variants', 'variant'], ['#planners', 'planner']]) document.querySelectorAll(`${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.k === S[key]));
+  $('#playb').textContent = S.playing ? 'Pause' : 'Play';
+  gStart && (gStart.root.visible = gGoal.root.visible = $('#ghosts').checked);
+  if (trail) trail.visible = $('#trail').checked;
+  const p = RUNS && RUNS.planners[S.planner];
+  const kpi = [];
+  if (p) {
+    kpi.push(['Planning time', p.success ? fmtT(p.time) : 'no path']);
+    if (run) {
+      kpi.push(['Joint path', `${run.length.toFixed(2)} <small>rad</small>`], ['Tool path', `${run.tool_length.toFixed(2)} <small>m</small>`], ['Motion', `${run.motion.toFixed(1)} <small>s</small>`],
+        ['Closest to obstacle', run.closest >= 0.05 ? '≥ 5 <small>cm</small>' : `${(run.closest * 100).toFixed(1)} <small>cm</small>`], ['Tracking error', `${run.tracking_error.toFixed(3)} <small>rad</small>`],
+        ['Post-processing', S.variant === 'raw' ? '–' : fmtT(run.post_time)], ['Sim contacts', run.contacts ? `${run.contacts} <small>steps</small>` : '0']);
+    }
+    kpi.push(['Collision checks', p.checks.toLocaleString()]);
+  }
+  $('#kpi').innerHTML = kpi.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const cell = RES && RES[S.robot] && RES[S.robot].benchmark[`${S.scene}/${S.planner}`];
+  $('#bench').textContent = cell ? `This is seed 0. Over the benchmark: solved ${cell.ok} of ${cell.n}${cell.ok ? `, median ${fmtT(cell.time)} to the first path` : ''}.` : '';
+  $('#cap').textContent = SC ? `${name(ROBOTS, S.robot)} · ${SC.description}` : '';
+  location.hash !== `#${hashOf()}` && history.replaceState(null, '', `#${hashOf()}`);
+  matrices(); smoothTable();
+}
+const hashOf = () => `${S.robot}-${S.scene}-${S.planner.replace(/_/g, '-')}-${S.variant}`;
+function fromHash() {
+  const h = location.hash.slice(1).split('-'); if (h.length < 4) return false;
+  const r = h[0], s = h[1], v = h[h.length - 1], p = h.slice(2, -1).join('_');
+  if (!ROBOTS.some(x => x[0] === r) || !SCENES.some(x => x[0] === s) || !PLANNERS.some(x => x[0] === p) || !VARIANTS.some(x => x[0] === v)) return false;
+  Object.assign(S, { robot: r, scene: s, planner: p, variant: v }); return true;
+}
+
+// ---------- results matrices
+function matrices() {
+  if (!RES) return;
+  $('#mats').innerHTML = SCENES.map(([s, sn]) => `<div><h3>${sn}</h3><div class="scroll"><table class="mat"><thead><tr><th></th>${ROBOTS.map(r => `<th>${r[1]}</th>`).join('')}</tr></thead><tbody>${PLANNERS.map(([p, pn]) => `<tr><th>${pn}</th>${ROBOTS.map(([r]) => {
+    const c = RES[r] && RES[r].benchmark[`${s}/${p}`]; if (!c) return '<td></td>';
+    const f = c.ok / c.n, bg = `color-mix(in srgb, var(--co2) ${Math.round(f * 85)}%, var(--zone))`, fg = f > 0.55 ? '#fff' : 'var(--ink)';
+    const cur = r === S.robot && s === S.scene && p === S.planner;
+    return `<td><button data-c="${r}|${s}|${p}" style="background:${bg};color:${fg}" aria-current="${cur}" aria-label="${ROBOTS.find(x => x[0] === r)[1]}, ${sn}, ${pn}: ${c.ok} of ${c.n}">${c.ok}/${c.n}<small>${c.ok ? fmtT(c.time) : '–'}</small></button></td>`;
+  }).join('')}</tr>`).join('')}</tbody></table></div></div>`).join('');
+}
+function smoothTable() {
+  if (!RES || !RES[S.robot]) return;
+  const sm = RES[S.robot].smoothing, M = [['raw', 'Raw RRT-Connect'], ['shortcut', 'Shortcut'], ['stomp', 'STOMP'], ['shortcut+stomp', 'Shortcut + STOMP']];
+  $('#smh').textContent = `Post-processing on the ${name(ROBOTS, S.robot)}: joint path length and motion time`;
+  $('#smooth').innerHTML = `<thead><tr><th>method</th>${SCENES.map(s => `<th>${s[1]}</th>`).join('')}</tr></thead><tbody>${M.map(([k, l]) => `<tr><td>${l}</td>${SCENES.map(([s]) => { const c = sm[`${s}/${k}`]; return `<td>${c ? `${c.length.toFixed(2)} rad · ${c.motion.toFixed(1)} s${k === 'raw' ? '' : ` · ${fmtT(c.post)}`}` : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody>`;
+}
+
+// ---------- events
+const on = (sel, key, f) => $(sel).addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b || S[key] === b.dataset.k) return; S[key] = b.dataset.k; f(); });
+on('#robots', 'robot', () => load(false));
+on('#scenes', 'scene', () => load(true));
+on('#planners', 'planner', () => RUNS && pick());
+on('#variants', 'variant', () => RUNS && pick());
+$('#playb').addEventListener('click', () => { S.playing = !S.playing; if (S.playing && S.t >= dur()) S.t = 0; ui(); });
+$('#scrub').addEventListener('input', e => { S.playing = false; S.t = e.target.value / 1000 * dur(); pose(S.t); dirty = true; ui(); });
+$('#speed').addEventListener('change', e => { S.speed = +e.target.value; });
+$('#trail').addEventListener('change', () => { ui(); dirty = true; });
+$('#ghosts').addEventListener('change', () => { ui(); dirty = true; });
+$('#mats').addEventListener('click', e => {
+  const b = e.target.closest('button[data-c]'); if (!b) return;
+  const [r, s, p] = b.dataset.c.split('|'), newScene = s !== S.scene;
+  Object.assign(S, { robot: r, scene: s, planner: p }); load(newScene);
+  $('#viewer').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+window.addEventListener('hashchange', () => { const old = `${S.robot}${S.scene}`; if (fromHash()) load(old !== `${S.robot}${S.scene}`); });
+
+// ---------- render loop: only draws when something changed
+const ro = new ResizeObserver(() => { if (!renderer) return; const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true; });
+ro.observe(stage);
+let last = performance.now(), hold = 0;
+function frame(now) {
+  if (!renderer) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (S.playing && run) {
+    if (S.t >= dur()) { hold += dt; if (hold > 1.2) { hold = 0; S.t = 0; } } else S.t = Math.min(dur(), S.t + dt * S.speed);
+    pose(S.t); dirty = true;
+    $('#scrub').value = Math.round(S.t / (dur() || 1) * 1000);
+  }
+  if (run) $('#tlab').textContent = `${S.t.toFixed(1)} / ${dur().toFixed(1)} s`; else $('#tlab').textContent = '';
+  if (controls.update()) dirty = true;
+  if (dirty) { renderer.render(scene, camera); dirty = false; }
+  requestAnimationFrame(frame);
+}
+const mo = new MutationObserver(theme); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
+
+fromHash();
+if (renderer) { load(true); requestAnimationFrame(frame); }
+// small hook for scripted screenshots and recordings (scripts, tests)
+window.mpViewer = {
+  async show(robot, scene, planner, variant) { const newScene = scene !== S.scene || !SC; Object.assign(S, { robot, scene, planner, variant, playing: false }); await load(newScene); },
+  duration: () => dur(),
+  seek(t) { S.playing = false; S.t = t; pose(t); if (renderer) { controls.update(); renderer.render(scene, camera); } },
+};
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Arm planning playground</title>
+<meta name="claude:search" content="An interactive planar robot-arm playground. Drag the arm to see forward kinematics and its live DH table, drag a target to solve inverse kinematics in closed form or with a damped-least-squares Jacobian, and watch Dijkstra, A*, weighted A* and RRT-Connect search the arm's configuration space around obstacles. Engineering-datasheet look: cobalt title strip, white panels, canvas diagrams. Like a robotics course demo or a motion-planning visualizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#101418,#e9edf8);--ink2:light-dark(#4b5466,#9ba6bf);--zone:light-dark(#eef2ff,#121a35);--line:light-dark(#d5dcf0,#28325a);--co:#1240e0;--co2:light-dark(#1240e0,#7491ff);--acc:light-dark(#e2470f,#ff7a45);--ok:light-dark(#11823b,#38d47e);--bad:light-dark(#d01c44,#ff5f82);--obs:light-dark(#8c95a8,#56607c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:12px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h2{font-size:clamp(26px,3.4vw,36px)}h3{font-size:18px;margin:18px 0 8px}
+p{margin:10px 0;max-width:68ch}
+.band{padding-block:clamp(24px,4vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);margin-top:20px;align-items:start}
+@media(max-width:880px){.two{grid-template-columns:minmax(0,1fr)}}
+canvas{display:block;width:100%;background:var(--zone);border-radius:14px;touch-action:none}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--co);border-color:var(--co);color:#fff}.btn:disabled{opacity:.45;cursor:default}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:transparent;cursor:pointer;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--co);color:#fff}
+:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
+input[type=range]{accent-color:var(--co2);width:100%;min-height:44px}
+.sl{display:grid;grid-template-columns:3.2em minmax(0,1fr) 4.4em;gap:10px;align-items:center}
+.sl output,.num{font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--ink2)}
+.var{color:var(--acc);font-weight:600}
+.eq{font:15px/1.6 Inter,system-ui,sans-serif;background:var(--zone);border-radius:10px;padding:10px 14px;margin:10px 0}
+.small{font-size:14px;color:var(--ink2)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--co);color:#fff}
+header h1{font-size:clamp(34px,5vw,52px)}
+header p{color:#dfe6ff;font-size:17px}
+header nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+header nav a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.45);border-radius:10px;padding:10px 14px;min-height:44px;display:inline-flex;align-items:center}
+header nav a:hover{background:rgba(255,255,255,.12)}
+</style>
+<header class="band">
+ <div class="wrap">
+  <h1>Arm planning playground</h1>
+  <p>Forward kinematics, inverse kinematics and path planning on a planar arm. Every diagram is live: drag the arm, the target, the obstacles and the start and goal.</p>
+  <nav><a href="index.html">3D viewer</a><a href="#fk">Forward kinematics</a><a href="#ik">Inverse kinematics</a><a href="#plan">Planning in joint space</a><a href="https://github.com/shahriar-tasnim/manipulator-planning">GitHub</a></nav>
+ </div>
+</header>
+
+<style>
+#fkc{aspect-ratio:4/3;cursor:default}
+.mat td{padding:4px 9px}
+#pose{font-weight:600}
+</style>
+<section class="band" id="fk">
+ <div class="wrap">
+  <h2>Forward kinematics: joint angles to hand pose</h2>
+  <p>Each joint turns by θ about its own z-axis; the next link then reaches a along the new x-axis. Chaining those transforms from the base out gives the pose of the hand. Drag any link, or use the sliders.</p>
+  <div class="two">
+   <div>
+    <canvas id="fkc" aria-label="Planar arm with joint frames"></canvas>
+    <h3>Base-to-hand transform</h3>
+    <p class="small">T = A₁·A₂·A₃, with Aᵢ = Rot<sub>z</sub>(θᵢ)·Trans<sub>x</sub>(aᵢ). The last column is the hand's position.</p>
+    <div class="scroll"><table class="mat"><tbody id="tm"></tbody></table></div>
+    <p id="pose" class="num"></p>
+   </div>
+   <div>
+    <div class="row"><span>Links</span><div class="seg" role="group" aria-label="Number of links"><button id="fkn2" aria-pressed="false">2</button><button id="fkn3" aria-pressed="true">3</button></div></div>
+    <div id="fkctl"></div>
+    <h3>DH table</h3>
+    <div class="scroll"><table id="dh"><thead><tr><th>i</th><th>θᵢ</th><th>dᵢ</th><th>aᵢ</th><th>αᵢ</th></tr></thead><tbody></tbody></table></div>
+    <p class="small">All joint axes of a planar arm are parallel, so d and α are zero and only θ (the joint variable) and a (the link length) matter. A 7-joint arm such as the xArm7 has twisted axes and needs all four columns.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+#ik{background:var(--zone)}
+#ik canvas{background:var(--bg);aspect-ratio:4/3}
+#ik .eq{background:var(--bg)}
+#iksol tr{cursor:pointer}#iksol tr[aria-selected=true] td{color:var(--co2);font-weight:600}
+</style>
+<section class="band" id="ik">
+ <div class="wrap">
+  <h2>Inverse kinematics: hand pose to joint angles</h2>
+  <p>Now the other way round: given where the hand should be, find the joint angles. Drag the orange target.</p>
+  <div class="two">
+   <canvas id="ikc" aria-label="Arm reaching for a draggable target"></canvas>
+   <div>
+    <div class="seg" role="group" aria-label="Solver"><button id="ikcf" aria-pressed="true">2 links: exact</button><button id="ikdls" aria-pressed="false">3 links: Jacobian</button></div>
+    <div id="ikcfp">
+     <p>A 2-link arm can be solved exactly. The law of cosines gives the elbow angle, with a sign choice: the elbow can bend either way. Then the shoulder angle follows.</p>
+     <div class="eq">cos θ₂ = (x² + y² − a₁² − a₂²) / (2·a₁·a₂)<br>θ₁ = atan2(y, x) − atan2(a₂ sin θ₂, a₁ + a₂ cos θ₂)</div>
+     <div class="scroll"><table><thead><tr><th>solution</th><th>θ₁</th><th>θ₂</th></tr></thead><tbody id="iksol"></tbody></table></div>
+     <p id="ikmsg" class="small"></p>
+    </div>
+    <div id="ikdlsp" hidden>
+     <p>Three joints for two coordinates: infinitely many solutions and no single formula. The Jacobian J says how the hand moves when each joint turns; damped least squares steps the joints towards the target and repeats.</p>
+     <div class="eq">Δθ = Jᵀ (J Jᵀ + λ² I)⁻¹ (target − hand)</div>
+     <label class="sl"><span>λ</span><input type="range" id="iklam" min="0.02" max="0.6" step="0.01" value="0.15"><output id="iklamo"></output></label>
+     <div class="row"><button class="btn pri" id="ikrun">Solve</button><button class="btn" id="ikstep">One step</button><button class="btn" id="ikreset">Reset pose</button></div>
+     <p class="num"><span id="ikit"></span> · <span id="ikerr"></span></p>
+     <p id="ikstat" class="small"></p>
+     <p class="small">Small λ jumps straight there but jerks wildly near the edge of reach; large λ is steady but slow. Try a target just outside the ring.</p>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,2vw,24px);margin-top:20px}
+@media(max-width:760px){.pair{grid-template-columns:minmax(0,1fr)}}
+.pair canvas{aspect-ratio:1}
+.cap{font-weight:600;margin:0 0 8px}
+.ctl{display:grid;gap:14px;margin-top:18px}.ctl>.seg{justify-self:start}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px 24px;align-items:center}
+.set label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--co2)}
+#pstat{font-weight:600;min-height:1.6em}
+.bars{display:grid;gap:8px;margin-top:6px}
+.bar{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:12px;align-items:center}
+.bar i{display:block;height:22px;background:var(--co2);border-radius:4px;min-width:3px}
+.bar b{font-weight:500;font-size:14px;color:var(--ink2);display:block;margin-top:2px}
+#pdim{font-size:17px;border-left:4px solid var(--acc);padding:6px 0 6px 14px;margin-top:24px}
+</style>
+<section class="band" id="plan">
+ <div class="wrap">
+  <h2>Planning in joint space</h2>
+  <p>Every pose of a 2-joint arm is a point (θ₁, θ₂), so its configuration space is a square you can see. Grey regions are poses where the arm hits an obstacle. A joint turned through 360° is back where it started, so the square's edges join: left meets right, top meets bottom.</p>
+  <p class="small">Drag the obstacles on the left. Drag the green start and red goal on the right, and hover anywhere there to see that pose.</p>
+  <div class="pair">
+   <div><p class="cap">Workspace</p><canvas id="wsc" aria-label="Arm and obstacles"></canvas></div>
+   <div><p class="cap">Configuration space <span id="hov" class="small num"></span></p><canvas id="csc" aria-label="Configuration space with search progress"></canvas></div>
+  </div>
+  <div class="ctl">
+   <div class="seg" role="group" aria-label="Planner"><button id="a-dijkstra" aria-pressed="false">Dijkstra</button><button id="a-astar" aria-pressed="true">A*</button><button id="a-wastar" aria-pressed="false">Weighted A*</button><button id="a-rrt" aria-pressed="false">RRT-Connect</button></div>
+   <div class="row"><button class="btn pri" id="prun">Run</button><button class="btn" id="pstep">One step</button><button class="btn" id="pfin">Finish</button><button class="btn" id="pclr">Clear</button><button class="btn" id="pall">Compare all four</button><button class="btn" id="pshort">Shortcut path</button><button class="btn" id="pplay">Play motion</button></div>
+   <div class="set">
+    <label>Speed <input type="range" id="pspd" min="0" max="5" step="1" value="2"><output id="pspdo"></output></label>
+    <label>Heuristic weight <input type="range" id="pw" min="1.5" max="8" step="0.5" value="3"><output id="pwo"></output></label>
+    <label>Grid <select id="pN"><option value="60">60 × 60 (6°)</option><option value="90" selected>90 × 90 (4°)</option><option value="180">180 × 180 (2°)</option></select><span></span></label>
+    <label>Joints wrap around <input type="checkbox" id="pwrap" checked><span></span></label>
+    <div class="row"><button class="btn" id="padd">Add obstacle</button><button class="btn" id="preset">Reset scene</button></div>
+   </div>
+   <p id="pstat" class="num"></p>
+   <div><p class="cap">Work per planner: configurations collision-checked</p><div class="bars" id="pres"></div></div>
+  </div>
+  <p id="pdim"></p>
+  <p class="small">Grid planners step one joint at a time between cell centres, as the Python grid planners do; the arm's links are drawn at their true collision width. RRT-Connect samples continuous angles and checks each edge every 2°.</p>
+ </div>
+</section>
+
+<style>
+footer{border-top:1px solid var(--line)}
+</style>
+<footer class="band"><div class="wrap small">Part of <a href="index.html" style="color:var(--co2)">manipulator-planning</a>, where the same planners run on five real robot arms in MuJoCo.</div></footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const TAU = Math.PI * 2, D = Math.PI / 180, SUB = '₀₁₂₃₄';
+const fmt = (v, d = 2) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d);
+const n180 = d => ((d + 180) % 360 + 360) % 360 - 180;
+const wrapA = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
+const sum = a => a.reduce((s, x) => s + x, 0);
+const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+
+// ---------- colours: canvas needs resolved values
+const probe = document.createElement('i'); probe.hidden = true; document.body.append(probe);
+const C = {};
+const rgb = s => (s.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+const rgba = (k, a) => { const [r, g, b] = rgb(C[k]); return `rgba(${r},${g},${b},${a})`; };
+const mix = (k1, k2, t) => { const a = rgb(C[k1]), b = rgb(C[k2]); return a.map((x, i) => Math.round(x + (b[i] - x) * t)); };
+function readColors() { for (const k of ['bg', 'ink', 'ink2', 'zone', 'line', 'co2', 'acc', 'ok', 'bad', 'obs']) { probe.style.color = `var(--${k})`; C[k] = getComputedStyle(probe).color; } }
+readColors();
+
+// ---------- drawing helpers (world y up)
+function view(cv, ext, cy = 0) {
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const s = Math.min(w, h) / (2 * ext);
+  return { c, w, h, s, X: x => w / 2 + x * s, Y: y => h / 2 - (y - cy) * s, wx: px => (px - w / 2) / s, wy: py => (h / 2 - py) / s + cy };
+}
+function grid(v, step = 0.5) {
+  const { c, w, h } = v; c.strokeStyle = rgba('line', 0.8); c.lineWidth = 1; c.beginPath();
+  for (let x = Math.ceil(v.wx(0) / step) * step; v.X(x) < w; x += step) { const p = Math.round(v.X(x)) + 0.5; c.moveTo(p, 0); c.lineTo(p, h); }
+  for (let y = Math.ceil(v.wy(h) / step) * step; v.Y(y) > 0; y += step) { const p = Math.round(v.Y(y)) + 0.5; c.moveTo(0, p); c.lineTo(w, p); }
+  c.stroke();
+}
+function ring(v, r0, r1) {
+  const { c } = v, x = v.X(0), y = v.Y(0);
+  c.beginPath(); c.arc(x, y, r1 * v.s, 0, TAU); if (r0 > 0.01) { c.moveTo(x + r0 * v.s, y); c.arc(x, y, r0 * v.s, 0, TAU, true); }
+  c.fillStyle = rgba('co2', 0.07); c.fill('evenodd');
+  c.setLineDash([4, 5]); c.strokeStyle = rgba('co2', 0.4); c.lineWidth = 1; c.stroke(); c.setLineDash([]);
+}
+function base(v) {
+  const { c } = v, x = v.X(0), y = v.Y(0), u = Math.max(11, v.s * 0.13);
+  c.fillStyle = C.ink2; c.beginPath(); c.moveTo(x - u, y + u); c.lineTo(x + u, y + u); c.lineTo(x + u * 0.5, y); c.lineTo(x - u * 0.5, y); c.closePath(); c.fill();
+}
+function chain(L, th) { const p = [[0, 0]], ang = []; let a = 0, x = 0, y = 0; for (let i = 0; i < L.length; i++) { a += th[i]; ang.push(a); x += L[i] * Math.cos(a); y += L[i] * Math.sin(a); p.push([x, y]); } return { p, ang }; }
+function arm(v, pts, o = {}) {
+  const { c } = v, lw = o.lw ?? Math.max(9, v.s * 0.09);
+  c.save(); c.globalAlpha = o.alpha ?? 1; c.lineCap = c.lineJoin = 'round';
+  c.strokeStyle = o.color ?? C.ink; c.lineWidth = o.dash ? 2 : lw; if (o.dash) c.setLineDash(o.dash);
+  c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(v.X(x), v.Y(y)) : c.moveTo(v.X(x), v.Y(y))); c.stroke(); c.setLineDash([]);
+  if (!o.dash) {
+    const jr = Math.max(4, Math.min(lw * 0.42, 9));
+    for (let i = 0; i < pts.length - 1; i++) { c.beginPath(); c.arc(v.X(pts[i][0]), v.Y(pts[i][1]), jr, 0, TAU); c.fillStyle = C.bg; c.fill(); c.lineWidth = 2.5; c.strokeStyle = o.joint ?? C.co2; c.stroke(); }
+    const [ex, ey] = pts[pts.length - 1]; c.beginPath(); c.arc(v.X(ex), v.Y(ey), jr * 0.9, 0, TAU); c.fillStyle = o.joint ?? C.co2; c.fill();
+  }
+  c.restore();
+}
+function arrow(v, x, y, a, len, col, label) {
+  const { c } = v, X0 = v.X(x), Y0 = v.Y(y), X1 = X0 + Math.cos(a) * len, Y1 = Y0 - Math.sin(a) * len, hd = 7;
+  c.strokeStyle = c.fillStyle = col; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(X0, Y0); c.lineTo(X1, Y1); c.stroke();
+  c.beginPath(); c.moveTo(X1, Y1); c.lineTo(X1 - hd * Math.cos(a - 0.45), Y1 + hd * Math.sin(a - 0.45)); c.lineTo(X1 - hd * Math.cos(a + 0.45), Y1 + hd * Math.sin(a + 0.45)); c.closePath(); c.fill();
+  c.font = '13px Inter, system-ui, sans-serif'; c.fillText(label, X1 + Math.cos(a) * 10 - 6, Y1 - Math.sin(a) * 10 + 5);
+}
+function target(v, x, y) {
+  const { c } = v, X = v.X(x), Y = v.Y(y);
+  c.strokeStyle = C.acc; c.lineWidth = 2.5; c.beginPath(); c.arc(X, Y, 13, 0, TAU); c.stroke();
+  c.beginPath(); c.moveTo(X - 19, Y); c.lineTo(X - 6, Y); c.moveTo(X + 6, Y); c.lineTo(X + 19, Y); c.moveTo(X, Y - 19); c.lineTo(X, Y - 6); c.moveTo(X, Y + 6); c.lineTo(X, Y + 19); c.stroke();
+}
+
+// ============ forward kinematics
+const fk = { n: 3, L: [1, 0.8, 0.55], th: [35, 40, -55] };
+const fkc = $('#fkc');
+let fkv = null, fkDrag = -1;
+$('#fkctl').innerHTML = [0, 1, 2].map(i => `<label class="sl" id="fkr${i}"><span>θ${SUB[i + 1]}</span><input type="range" id="fkt${i}" min="-180" max="180" step="1"><output id="fkto${i}"></output></label>`).join('')
+  + [0, 1, 2].map(i => `<label class="sl" id="fkq${i}"><span>a${SUB[i + 1]}</span><input type="range" id="fka${i}" min="0.3" max="1.4" step="0.05"><output id="fkao${i}"></output></label>`).join('');
+const mul = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, x, k) => s + x * B[k][j], 0)));
+
+function fkSync() {
+  for (let i = 0; i < 3; i++) {
+    $(`#fkr${i}`).hidden = $(`#fkq${i}`).hidden = i >= fk.n;
+    $(`#fkt${i}`).value = fk.th[i]; $(`#fkto${i}`).textContent = `${fk.th[i]}°`;
+    $(`#fka${i}`).value = fk.L[i]; $(`#fkao${i}`).textContent = fk.L[i].toFixed(2);
+  }
+  $('#fkn2').setAttribute('aria-pressed', fk.n === 2); $('#fkn3').setAttribute('aria-pressed', fk.n === 3);
+  $('#dh tbody').innerHTML = fk.L.slice(0, fk.n).map((a, i) => `<tr><td>${i + 1}</td><td class="var">${fk.th[i]}°</td><td>0</td><td>${a.toFixed(2)}</td><td>0°</td></tr>`).join('');
+  let T = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  for (let i = 0; i < fk.n; i++) { const t = fk.th[i] * D, c = Math.cos(t), s = Math.sin(t), a = fk.L[i]; T = mul(T, [[c, -s, 0, a * c], [s, c, 0, a * s], [0, 0, 1, 0], [0, 0, 0, 1]]); }
+  $('#tm').innerHTML = T.map((r, i) => `<tr>${r.map((x, j) => `<td${j === 3 && i < 2 ? ' class="var"' : ''}>${fmt(x, 3)}</td>`).join('')}</tr>`).join('');
+  $('#pose').textContent = `Hand: x = ${fmt(T[0][3])}, y = ${fmt(T[1][3])}, φ = ${n180(sum(fk.th.slice(0, fk.n)))}°`;
+  drawFK();
+}
+function drawFK() {
+  const L = fk.L.slice(0, fk.n), th = fk.th.slice(0, fk.n).map(t => t * D), reach = sum(L);
+  const v = fkv = view(fkc, Math.max(1.5, reach + 0.3)), c = v.c;
+  grid(v); ring(v, Math.max(0, 2 * Math.max(...L) - reach), reach); base(v);
+  const { p, ang } = chain(L, th);
+  let prev = 0;
+  for (let i = 0; i < fk.n; i++) {
+    const X = v.X(p[i][0]), Y = v.Y(p[i][1]), R = Math.max(24, v.s * 0.24);
+    c.save(); c.setLineDash([3, 4]); c.strokeStyle = C.ink2; c.lineWidth = 1; c.beginPath(); c.moveTo(X, Y); c.lineTo(X + Math.cos(prev) * R * 1.5, Y - Math.sin(prev) * R * 1.5); c.stroke(); c.restore();
+    c.strokeStyle = C.acc; c.lineWidth = 2; c.beginPath(); c.arc(X, Y, R, -prev, -(prev + th[i]), th[i] > 0); c.stroke();
+    const mid = prev + th[i] / 2; c.fillStyle = C.acc; c.font = '600 14px Inter, system-ui, sans-serif';
+    c.fillText(`θ${SUB[i + 1]}`, X + Math.cos(mid) * (R + 13) - 8, Y - Math.sin(mid) * (R + 13) + 5);
+    prev = ang[i];
+  }
+  arm(v, p);
+  const fl = Math.max(22, v.s * 0.2);
+  [[0, 0, 0], ...p.slice(1).map((q, i) => [q[0], q[1], ang[i]])].forEach(([x, y, a], i) => { arrow(v, x, y, a, fl, C.bad, `x${SUB[i]}`); arrow(v, x, y, a + Math.PI / 2, fl * 0.7, C.ok, `y${SUB[i]}`); });
+}
+function fkPick(e) {
+  if (!fkv) return -1;
+  const { p } = chain(fk.L.slice(0, fk.n), fk.th.slice(0, fk.n).map(t => t * D)), mx = fkv.wx(e.offsetX), my = fkv.wy(e.offsetY);
+  let best = -1, bd = 22 / fkv.s;
+  for (let i = 0; i < fk.n; i++) { const d = segD(mx, my, ...p[i], ...p[i + 1]); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+fkc.addEventListener('pointerdown', e => { fkDrag = fkPick(e); if (fkDrag >= 0) { fkc.setPointerCapture(e.pointerId); fkMove(e); } });
+fkc.addEventListener('pointermove', e => { if (fkDrag >= 0) fkMove(e); else fkc.style.cursor = fkPick(e) >= 0 ? 'grab' : 'default'; });
+fkc.addEventListener('pointerup', () => { fkDrag = -1; });
+fkc.addEventListener('pointercancel', () => { fkDrag = -1; });
+function fkMove(e) {
+  const { p, ang } = chain(fk.L.slice(0, fk.n), fk.th.slice(0, fk.n).map(t => t * D)), i = fkDrag;
+  const a = Math.atan2(fkv.wy(e.offsetY) - p[i][1], fkv.wx(e.offsetX) - p[i][0]) - (i ? ang[i - 1] : 0);
+  fk.th[i] = Math.round(n180(a / D)); fkSync();
+}
+for (let i = 0; i < 3; i++) {
+  $(`#fkt${i}`).addEventListener('input', e => { fk.th[i] = +e.target.value; fkSync(); });
+  $(`#fka${i}`).addEventListener('input', e => { fk.L[i] = +e.target.value; fkSync(); });
+}
+$('#fkn2').addEventListener('click', () => { fk.n = 2; fkSync(); });
+$('#fkn3').addEventListener('click', () => { fk.n = 3; fkSync(); });
+
+// ============ inverse kinematics
+const ik = { mode: 'cf', L2: [1, 0.8], L3: [1, 0.8, 0.55], tgt: [1.05, 0.85], th: [0.3, 0.5, 0.4], lam: 0.15, it: 0, err: 0, trail: [], run: false, sol: 0, timer: 0 };
+const ikc = $('#ikc');
+let ikv = null, ikDrag = false;
+function ik2(L1, L2, x, y) {
+  const c2 = (x * x + y * y - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+  if (c2 > 1 || c2 < -1) return null;
+  const s2 = Math.sqrt(1 - c2 * c2);
+  return [1, -1].map(sg => { const t2 = Math.atan2(sg * s2, c2); return [Math.atan2(y, x) - Math.atan2(L2 * Math.sin(t2), L1 + L2 * Math.cos(t2)), t2]; });
+}
+const hand3 = () => chain(ik.L3, ik.th).p[3];
+function ikRestart() { ik.it = 0; const h = hand3(); ik.trail = [h]; ik.err = Math.hypot(ik.tgt[0] - h[0], ik.tgt[1] - h[1]); }
+function dlsStep() {
+  const L = ik.L3, { p, ang } = chain(L, ik.th), e = [ik.tgt[0] - p[3][0], ik.tgt[1] - p[3][1]], J = [[0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i++) for (let k = i; k < 3; k++) { J[0][i] -= L[k] * Math.sin(ang[k]); J[1][i] += L[k] * Math.cos(ang[k]); }
+  const l2 = ik.lam ** 2, a = J[0][0] ** 2 + J[0][1] ** 2 + J[0][2] ** 2 + l2, b = J[0][0] * J[1][0] + J[0][1] * J[1][1] + J[0][2] * J[1][2], d = J[1][0] ** 2 + J[1][1] ** 2 + J[1][2] ** 2 + l2, det = a * d - b * b;
+  const y0 = (d * e[0] - b * e[1]) / det, y1 = (a * e[1] - b * e[0]) / det;
+  for (let i = 0; i < 3; i++) ik.th[i] = wrapA(ik.th[i] + J[0][i] * y0 + J[1][i] * y1);
+  ik.it++; const h = hand3(); ik.trail.push(h); ik.err = Math.hypot(ik.tgt[0] - h[0], ik.tgt[1] - h[1]);
+}
+function ikTick() {
+  ik.timer = 0; if (!ik.run) return;
+  dlsStep(); if (ik.err < 1e-3 || ik.it >= 150) ik.run = false;
+  ikSync(); if (ik.run) ik.timer = setTimeout(ikTick, 70);
+}
+function ikGo() { ik.run = true; if (!ik.timer) ik.timer = setTimeout(ikTick, 70); ikSync(); }
+function ikSync() {
+  const cf = ik.mode === 'cf';
+  $('#ikcf').setAttribute('aria-pressed', cf); $('#ikdls').setAttribute('aria-pressed', !cf);
+  $('#ikcfp').hidden = !cf; $('#ikdlsp').hidden = cf;
+  if (cf) {
+    const [L1, L2] = ik.L2, [x, y] = ik.tgt, sols = ik2(L1, L2, x, y), r = Math.hypot(x, y);
+    $('#iksol').innerHTML = sols ? sols.map((s, i) => `<tr aria-selected="${i === ik.sol}" data-i="${i}" tabindex="0"><td>${i ? 'θ₂ < 0' : 'θ₂ > 0'}</td><td>${Math.round(s[0] / D)}°</td><td>${Math.round(s[1] / D)}°</td></tr>`).join('') : '<tr><td colspan="3">no solution</td></tr>';
+    $('#ikmsg').textContent = sols ? 'Two solutions: click a row to show it solid. The faded arm is the other one.'
+      : `Out of reach: the target is ${r.toFixed(2)} from the base, and this arm reaches ${Math.abs(L1 - L2).toFixed(2)} to ${(L1 + L2).toFixed(2)}.`;
+  } else {
+    $('#iklamo').textContent = ik.lam.toFixed(2);
+    $('#ikit').textContent = `${ik.it} iteration${ik.it === 1 ? '' : 's'}`;
+    $('#ikerr').textContent = `error ${ik.err.toFixed(3)}`;
+    $('#ikrun').textContent = ik.run ? 'Pause' : 'Solve';
+    $('#ikstat').textContent = ik.err < 1e-3 ? 'Converged: the hand is on the target.' : ik.run ? 'Iterating…'
+      : ik.it >= 150 ? 'Stopped after 150 steps: the target is out of reach, so this is the closest the hand gets.' : 'Press Solve, or move the target.';
+  }
+  drawIK();
+}
+function drawIK() {
+  const cf = ik.mode === 'cf', L = cf ? ik.L2 : ik.L3, reach = sum(L);
+  const v = ikv = view(ikc, reach + 0.35), c = v.c;
+  grid(v); ring(v, Math.max(0, 2 * Math.max(...L) - reach), reach); base(v);
+  if (cf) {
+    const [x, y] = ik.tgt, sols = ik2(...L, x, y);
+    if (sols) { arm(v, chain(L, sols[1 - ik.sol]).p, { alpha: 0.25 }); arm(v, chain(L, sols[ik.sol]).p); }
+    else { const a = Math.atan2(y, x); arm(v, chain(L, Math.hypot(x, y) > reach ? [a, 0] : [a, Math.PI]).p, { alpha: 0.55 }); }
+  } else {
+    c.fillStyle = rgba('co2', 0.55);
+    ik.trail.forEach(([x, y]) => { c.beginPath(); c.arc(v.X(x), v.Y(y), 3, 0, TAU); c.fill(); });
+    arm(v, chain(L, ik.th).p);
+  }
+  target(v, ...ik.tgt);
+}
+ikc.addEventListener('pointerdown', e => {
+  if (!ikv) return;
+  ikDrag = Math.hypot(e.offsetX - ikv.X(ik.tgt[0]), e.offsetY - ikv.Y(ik.tgt[1])) < 30;
+  if (!ikDrag) return; ikc.setPointerCapture(e.pointerId); ikMove(e);
+});
+ikc.addEventListener('pointermove', e => { if (ikDrag) ikMove(e); else if (ikv) ikc.style.cursor = Math.hypot(e.offsetX - ikv.X(ik.tgt[0]), e.offsetY - ikv.Y(ik.tgt[1])) < 30 ? 'grab' : 'default'; });
+ikc.addEventListener('pointerup', () => { ikDrag = false; });
+ikc.addEventListener('pointercancel', () => { ikDrag = false; });
+function ikMove(e) {
+  const lim = sum(ik.mode === 'cf' ? ik.L2 : ik.L3) + 0.3;
+  ik.tgt = [Math.max(-lim, Math.min(lim, ikv.wx(e.offsetX))), Math.max(-lim, Math.min(lim, ikv.wy(e.offsetY)))];
+  if (ik.mode === 'dls') { ikRestart(); ikGo(); } else ikSync();
+}
+$('#iksol').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) { ik.sol = +tr.dataset.i; ikSync(); } });
+$('#iksol').addEventListener('keydown', e => { const tr = e.target.closest('tr[data-i]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ik.sol = +tr.dataset.i; ikSync(); } });
+$('#ikcf').addEventListener('click', () => { ik.mode = 'cf'; ik.run = false; ikSync(); });
+$('#ikdls').addEventListener('click', () => { ik.mode = 'dls'; ikRestart(); ikSync(); });
+$('#iklam').addEventListener('input', e => { ik.lam = +e.target.value; ikSync(); });
+$('#ikrun').addEventListener('click', () => { if (ik.run) { ik.run = false; ikSync(); } else { if (ik.err < 1e-3 || ik.it >= 150) ikRestart(); ikGo(); } });
+$('#ikstep').addEventListener('click', () => { ik.run = false; if (ik.it >= 150) ikRestart(); dlsStep(); ikSync(); });
+$('#ikreset').addEventListener('click', () => { ik.run = false; ik.th = [0.3, 0.5, 0.4]; ikRestart(); ikSync(); });
+
+// ============ planning in configuration space
+const NAMES = { dijkstra: 'Dijkstra', astar: 'A*', wastar: 'Weighted A*', rrt: 'RRT-Connect' };
+const SPEEDS = [1, 4, 15, 60, 250, 2000];
+const SCENE = { obs: [[0.9, 1.0, 0.25], [-1.2, 0.1, 0.22], [0.9, -0.9, 0.22]], start: [34 * D, 170 * D], goal: [-14 * D, 22 * D] };
+const pl = { L: [1, 0.8], r: 0.06, obs: SCENE.obs.map(o => o.slice()), start: SCENE.start.slice(), goal: SCENE.goal.slice(), N: 90, wrap: true, alg: 'astar', w: 3, spd: 2,
+  occ: null, S: null, path: null, cur: null, hover: null, drag: null, running: false, checks: 0, results: {}, playT: 0 };
+const wsc = $('#wsc'), csc = $('#csc'), off = document.createElement('canvas'), offc = off.getContext('2d');
+let wsv = null, csg = null, raf = 0, dirty = 0;
+
+function coll(t1, t2) {
+  const x1 = pl.L[0] * Math.cos(t1), y1 = pl.L[0] * Math.sin(t1), x2 = x1 + pl.L[1] * Math.cos(t1 + t2), y2 = y1 + pl.L[1] * Math.sin(t1 + t2);
+  for (const [ox, oy, R] of pl.obs) { const m = R + pl.r; if (segD(ox, oy, 0, 0, x1, y1) < m || segD(ox, oy, x1, y1, x2, y2) < m) return true; }
+  return false;
+}
+const hit = (t1, t2) => (pl.checks++, coll(t1, t2));   // counted: used by the planners
+const cang = i => -Math.PI + (i + 0.5) * TAU / pl.N;
+const cidx = a => Math.min(pl.N - 1, Math.max(0, Math.floor((wrapA(a) + Math.PI) / TAU * pl.N)));
+const cellOf = q => cidx(q[1]) * pl.N + cidx(q[0]);
+const snap = q => [cang(cidx(q[0])), cang(cidx(q[1]))];
+const diff = (a, b) => pl.wrap ? [wrapA(b[0] - a[0]), wrapA(b[1] - a[1])] : [b[0] - a[0], b[1] - a[1]];
+const norm = a => pl.wrap ? wrapA(a) : Math.max(-Math.PI, Math.min(Math.PI, a));
+const dist = (a, b) => Math.hypot(...diff(a, b));
+const pathLen = p => p.slice(1).reduce((s, q, i) => s + dist(p[i], q), 0);
+function free(a, b) {
+  const d = diff(a, b), n = Math.max(1, Math.ceil(Math.hypot(...d) / (2 * D)));
+  for (let k = 1; k <= n; k++) if (hit(norm(a[0] + d[0] * k / n), norm(a[1] + d[1] * k / n))) return false;
+  return true;
+}
+function cspace() {
+  const N = pl.N; pl.occ = new Uint8Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pl.occ[j * N + i] = coll(cang(i), cang(j)) ? 1 : 0;
+}
+
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  lt(x, y) { return x[0] < y[0] || (x[0] === y[0] && (x[1] < y[1] || (x[1] === y[1] && x[2] < y[2]))); }
+  push(x) { const a = this.a; a.push(x); let i = a.length - 1; while (i) { const p = (i - 1) >> 1; if (!this.lt(a[i], a[p])) break; [a[i], a[p]] = [a[p], a[i]]; i = p; } }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && this.lt(a[l], a[m])) m = l; if (r < a.length && this.lt(a[r], a[m])) m = r; if (m === i) break; [a[i], a[m]] = [a[m], a[i]]; i = m; } }
+    return top;
+  }
+}
+
+// grid search: cells are states, steps change one joint by one cell; w = 0 Dijkstra, 1 A*, >1 weighted A*
+function gridS(alg) {
+  const N = pl.N, h = TAU / N, w = alg === 'dijkstra' ? 0 : alg === 'astar' ? 1 : pl.w, s = cellOf(pl.start), g = cellOf(pl.goal), gi = g % N, gj = (g / N) | 0;
+  const H = k => { let di = Math.abs(k % N - gi), dj = Math.abs(((k / N) | 0) - gj); if (pl.wrap) { di = Math.min(di, N - di); dj = Math.min(dj, N - dj); } return (di + dj) * h; };
+  // st: 0 unseen, 1 open, 2 expanded, 3 checked and blocked
+  const S = { alg, grid: true, G: new Float64Array(N * N).fill(Infinity), par: new Int32Array(N * N).fill(-1), st: new Uint8Array(N * N), heap: new Heap(), n: 0, seen: 1, cnt: 0, done: false, path: null, msg: '' };
+  if (pl.occ[s] || pl.occ[g]) { S.done = true; S.msg = 'The start or goal pose is inside an obstacle.'; return S; }
+  S.G[s] = 0; S.st[s] = 1; const h0 = H(s); S.heap.push([w * h0, w ? h0 : 0, S.cnt++, s, 0]);
+  S.step = () => {
+    while (S.heap.size) {
+      const [, , , k, gk] = S.heap.pop();
+      if (S.st[k] === 2 || gk > S.G[k]) continue;
+      S.st[k] = 2; S.n++;
+      if (k === g) {
+        const cells = []; for (let c = k; c !== -1; c = S.par[c]) cells.push(c);
+        cells.reverse(); S.done = true; S.path = [pl.start.slice(), ...cells.slice(1, -1).map(c => [cang(c % N), cang((c / N) | 0)]), pl.goal.slice()];
+        return;
+      }
+      const i = k % N, j = (k / N) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        let ni = i + di, nj = j + dj;
+        if (pl.wrap) { ni = (ni + N) % N; nj = (nj + N) % N; } else if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+        const nk = nj * N + ni;
+        if (S.st[nk] >= 2) continue;
+        if (S.st[nk] === 0) { S.seen++; if (pl.occ[nk]) { S.st[nk] = 3; continue; } }
+        const ng = gk + h;
+        if (ng < S.G[nk]) { S.G[nk] = ng; S.par[nk] = k; S.st[nk] = 1; const hn = H(nk); S.heap.push([ng + w * hn, w ? hn : 0, S.cnt++, nk, ng]); }
+      }
+      return;
+    }
+    S.done = true; S.msg = 'No path exists on this grid.';
+  };
+  return S;
+}
+
+// RRT-Connect in continuous joint space
+function rrtS() {
+  pl.checks = 0;
+  const eta = 0.15, S = { alg: 'rrt', grid: false, T: [{ q: [pl.start.slice()], p: [-1] }, { q: [pl.goal.slice()], p: [-1] }], a: 0, n: 0, done: false, path: null, msg: '' };
+  if (hit(...pl.start) || hit(...pl.goal)) { S.done = true; S.msg = 'The start or goal pose is inside an obstacle.'; return S; }
+  const near = (T, q) => { let b = 0, bd = Infinity; T.q.forEach((x, i) => { const d = dist(x, q); if (d < bd) { bd = d; b = i; } }); return b; };
+  const extend = (T, q) => {
+    const i = near(T, q), x = T.q[i], d = diff(x, q), l = Math.hypot(...d);
+    const y = l <= eta ? q.slice() : [norm(x[0] + d[0] / l * eta), norm(x[1] + d[1] / l * eta)];
+    if (!free(x, y)) return [0, -1];
+    T.q.push(y); T.p.push(i); return [l <= eta ? 2 : 1, T.q.length - 1];
+  };
+  const back = (T, i) => { const o = []; for (; i !== -1; i = T.p[i]) o.push(T.q[i]); return o; };
+  S.step = () => {
+    if (S.n >= 3000) { S.done = true; S.msg = 'Gave up after 3,000 iterations.'; return; }
+    S.n++;
+    const A = S.T[S.a], B = S.T[1 - S.a], [st, ia] = extend(A, [Math.random() * TAU - Math.PI, Math.random() * TAU - Math.PI]);
+    if (st) {
+      let r, ib;
+      do { [r, ib] = extend(B, A.q[ia]); } while (r === 1);
+      if (r === 2) { const p = [...back(A, ia).reverse(), ...back(B, ib).slice(1)]; if (S.a === 1) p.reverse(); S.done = true; S.path = p; return; }
+    }
+    S.a = 1 - S.a;
+  };
+  return S;
+}
+
+function newS() { pl.S = pl.alg === 'rrt' ? rrtS() : gridS(pl.alg); pl.path = null; pl.cur = null; afterStep(); }
+function afterStep() {
+  const S = pl.S;
+  if (S && S.done && !S.rec) {
+    S.rec = true; S.checks = pl.checks; pl.path = S.path;
+    pl.results[S.alg] = { work: S.grid ? S.seen : S.checks, len: S.path ? pathLen(S.path) : null };
+  }
+}
+function finish() { if (!pl.S) newS(); const S = pl.S; let k = 0; while (!S.done && k++ < 2e6) S.step(); afterStep(); }
+function loop() {
+  raf = 0; const S = pl.S;
+  if (!S || !pl.running) return;
+  for (let i = 0; i < SPEEDS[pl.spd] && !S.done; i++) S.step();
+  afterStep(); if (S.done) pl.running = false;
+  drawPlan(); if (pl.running) raf = requestAnimationFrame(loop);
+}
+function resetSearch(keepResults) { pl.S = null; pl.path = null; pl.cur = null; pl.running = false; pl.playT = 0; if (!keepResults) pl.results = {}; }
+
+function pstat() {
+  const S = pl.S, nm = NAMES[pl.alg];
+  if (!S) return `${nm}: press Run to watch it search, or Finish to jump to the end.`;
+  const len = S.path ? `found a path of ${pathLen(S.path).toFixed(2)} rad` : S.msg || 'searching…';
+  const extra = pl.path && S.path && pl.path !== S.path ? `; after shortcutting ${pathLen(pl.path).toFixed(2)} rad` : '';
+  return S.grid ? `${nm}: ${S.n.toLocaleString()} cells expanded, ${S.seen.toLocaleString()} checked; ${len}${extra}.`
+    : `${nm}: ${S.n.toLocaleString()} iterations, ${(S.T[0].q.length + S.T[1].q.length).toLocaleString()} tree nodes, ${(S.rec ? S.checks : pl.checks).toLocaleString()} collision checks; ${len}${extra}.`;
+}
+function sci(x) { const e = Math.floor(Math.log10(x)), sup = '⁰¹²³⁴⁵⁶⁷⁸⁹'; return `${(x / 10 ** e).toFixed(1)} × 10${String(e).split('').map(d => sup[d]).join('')}`; }
+function ui() {
+  for (const a in NAMES) $(`#a-${a}`).setAttribute('aria-pressed', a === pl.alg);
+  $('#prun').textContent = pl.running ? 'Pause' : 'Run';
+  $('#pstep').disabled = $('#pfin').disabled = !!(pl.S && pl.S.done);
+  $('#pshort').disabled = $('#pplay').disabled = !pl.path;
+  $('#pspdo').textContent = `${SPEEDS[pl.spd]}/frame`;
+  $('#pwo').textContent = `×${pl.w}`;
+  $('#pstat').textContent = pstat();
+  const R = Object.keys(NAMES).filter(a => pl.results[a]), max = Math.max(1, ...R.map(a => pl.results[a].work));
+  $('#pres').innerHTML = R.length ? R.map(a => { const r = pl.results[a]; return `<div class="bar"><span>${NAMES[a]}</span><div><i style="width:${(r.work / max * 100).toFixed(1)}%"></i><b>${r.work.toLocaleString()} checks · ${r.len == null ? 'no path' : r.len.toFixed(2) + ' rad'}</b></div></div>`; }).join('')
+    : '<p class="small">Finished runs appear here. Compare all four runs each planner on the current scene.</p>';
+  const N = pl.N;
+  $('#pdim').textContent = `This grid has ${N} × ${N} = ${(N * N).toLocaleString()} cells at ${360 / N}° spacing. The same spacing for a 7-joint arm gives ${sci(N ** 7)} cells, which is why a grid search needs a good heuristic there and why sampling planners exist.`;
+}
+
+// --- drawing: workspace
+function handAlong(p) {
+  const out = [];
+  for (let i = 0; i < p.length - 1; i++) { const d = diff(p[i], p[i + 1]), n = Math.max(1, Math.ceil(Math.hypot(...d) / (3 * D))); for (let k = 0; k <= n; k++) out.push(chain(pl.L, [p[i][0] + d[0] * k / n, p[i][1] + d[1] * k / n]).p[2]); }
+  return out;
+}
+function drawWS() {
+  const v = wsv = view(wsc, 2.1), c = v.c, lw = 2 * pl.r * v.s;
+  grid(v); ring(v, pl.L[0] - pl.L[1], pl.L[0] + pl.L[1]);
+  for (const [x, y, R] of pl.obs) { c.beginPath(); c.arc(v.X(x), v.Y(y), R * v.s, 0, TAU); c.fillStyle = C.obs; c.fill(); }
+  base(v);
+  if (pl.path) { c.strokeStyle = C.acc; c.lineWidth = 2.5; c.beginPath(); handAlong(pl.path).forEach(([x, y], i) => i ? c.lineTo(v.X(x), v.Y(y)) : c.moveTo(v.X(x), v.Y(y))); c.stroke(); }
+  arm(v, chain(pl.L, pl.goal).p, { lw, alpha: 0.45, color: C.bad, joint: C.bad });
+  arm(v, chain(pl.L, pl.cur || pl.start).p, { lw, color: pl.cur ? C.ink : C.ok, joint: pl.cur ? C.co2 : C.ok });
+  if (pl.hover) arm(v, chain(pl.L, pl.hover).p, { dash: [6, 5], color: coll(...pl.hover) ? C.bad : C.ink2 });
+  c.font = '600 14px Inter, system-ui, sans-serif';
+  const lab = (q, t, col) => { const [x, y] = chain(pl.L, q).p[2]; c.fillStyle = col; c.fillText(t, v.X(x) + 10, v.Y(y) - 10); };
+  lab(pl.start, 'start', C.ok); lab(pl.goal, 'goal', C.bad);
+}
+// --- drawing: configuration space
+function drawCS() {
+  const dpr = devicePixelRatio || 1, w = csc.clientWidth, h = csc.clientHeight, W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (csc.width !== W || csc.height !== H) { csc.width = W; csc.height = H; }
+  const c = csc.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const ml = 44, mb = 34, sz = Math.max(50, Math.min(w - ml - 12, h - mb - 12)), x0 = ml, y0 = 12;
+  const g = csg = { x0, y0, sz, px: a => x0 + (a + Math.PI) / TAU * sz, py: a => y0 + (Math.PI - a) / TAU * sz };
+  const N = pl.N, S = pl.S && pl.S.grid ? pl.S : null;
+  if (off.width !== N) { off.width = off.height = N; }
+  const img = offc.createImageData(N, N), cols = [mix('zone', 'zone', 0), mix('obs', 'obs', 0), mix('zone', 'co2', 0.3), mix('zone', 'co2', 0.85), mix('obs', 'co2', 0.3)];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, st = S ? S.st[k] : 0, col = pl.occ[k] ? (st === 3 ? cols[4] : cols[1]) : st === 2 ? cols[2] : st === 1 ? cols[3] : cols[0], o = ((N - 1 - j) * N + i) * 4;
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255;
+  }
+  offc.putImageData(img, 0, 0); c.imageSmoothingEnabled = false; c.drawImage(off, x0, y0, sz, sz);
+  // axes
+  c.fillStyle = C.ink2; c.font = '13px Inter, system-ui, sans-serif'; c.textAlign = 'center';
+  for (const d of [-180, -90, 0, 90, 180]) { c.fillText(`${d}°`, g.px(d * D), y0 + sz + 17); }
+  c.fillText('θ₁', x0 + sz / 2, y0 + sz + 32); c.textAlign = 'right';
+  for (const d of [-180, -90, 0, 90, 180]) c.fillText(`${d}°`, x0 - 6, g.py(d * D) + 4);
+  c.save(); c.translate(12, y0 + sz / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.fillText('θ₂', 0, 4); c.restore(); c.textAlign = 'left';
+  c.save(); c.beginPath(); c.rect(x0, y0, sz, sz); c.clip();
+  const seg = (a, b) => { const d = diff(a, b), e = [a[0] + d[0], a[1] + d[1]]; c.moveTo(g.px(a[0]), g.py(a[1])); c.lineTo(g.px(e[0]), g.py(e[1])); const sx = e[0] > Math.PI ? -TAU : e[0] < -Math.PI ? TAU : 0, sy = e[1] > Math.PI ? -TAU : e[1] < -Math.PI ? TAU : 0; if (sx || sy) { c.moveTo(g.px(a[0] + sx), g.py(a[1] + sy)); c.lineTo(g.px(e[0] + sx), g.py(e[1] + sy)); } };
+  if (pl.S && !pl.S.grid) pl.S.T.forEach((T, t) => { c.strokeStyle = t ? rgba('bad', 0.7) : rgba('ok', 0.8); c.lineWidth = 1.2; c.beginPath(); T.q.forEach((q, i) => { if (T.p[i] >= 0) seg(T.q[T.p[i]], q); }); c.stroke(); });
+  if (pl.path) { const P = pl.path, draw = () => { c.beginPath(); for (let i = 0; i < P.length - 1; i++) seg(P[i], P[i + 1]); c.stroke(); }; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = C.bg; c.lineWidth = 6; draw(); c.strokeStyle = C.acc; c.lineWidth = 3; draw(); }
+  if (pl.hover) { c.strokeStyle = rgba('ink', 0.5); c.lineWidth = 1; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(g.px(pl.hover[0]), y0); c.lineTo(g.px(pl.hover[0]), y0 + sz); c.moveTo(x0, g.py(pl.hover[1])); c.lineTo(x0 + sz, g.py(pl.hover[1])); c.stroke(); c.setLineDash([]); }
+  c.restore();
+  const dot = (q, col, r = 8) => { c.beginPath(); c.arc(g.px(q[0]), g.py(q[1]), r, 0, TAU); c.fillStyle = col; c.fill(); c.lineWidth = 2.5; c.strokeStyle = C.bg; c.stroke(); };
+  dot(pl.start, C.ok); dot(pl.goal, C.bad); if (pl.cur) dot(pl.cur, C.ink, 6);
+  c.strokeStyle = C.line; c.lineWidth = 1; c.strokeRect(x0 + 0.5, y0 + 0.5, sz - 1, sz - 1);
+}
+function drawPlan() { drawWS(); drawCS(); ui(); }
+
+// --- motion playback along the current path, 1.5 rad/s in joint space
+function play() {
+  if (!pl.path) return;
+  const P = pl.path, segs = P.slice(1).map((q, i) => dist(P[i], q)), total = sum(segs), t0 = performance.now();
+  const tick = now => {
+    let s = (now - t0) / 1000 * 1.5; if (s >= total) { pl.cur = null; drawPlan(); return; }
+    let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; }
+    const d = diff(P[i], P[i + 1]), f = segs[i] ? s / segs[i] : 0; pl.cur = [norm(P[i][0] + d[0] * f), norm(P[i][1] + d[1] * f)];
+    drawPlan(); pl.playT = requestAnimationFrame(tick);
+  };
+  cancelAnimationFrame(pl.playT); pl.playT = requestAnimationFrame(tick);
+}
+function shortcut() {
+  if (!pl.path) return;
+  const p = pl.path.map(q => q.slice());
+  for (let t = 0; t < 300 && p.length > 2; t++) { let i = Math.floor(Math.random() * p.length), j = Math.floor(Math.random() * p.length); if (i > j) [i, j] = [j, i]; if (j - i >= 2 && free(p[i], p[j])) p.splice(i + 1, j - i - 1); }
+  pl.path = p; drawPlan();
+}
+function runAll() {
+  const keep = pl.alg;
+  for (const a of ['dijkstra', 'astar', 'wastar', 'rrt']) { pl.alg = a; newS(); finish(); }
+  pl.alg = keep; newS(); finish(); drawPlan();
+}
+
+// --- interaction
+const csQ = e => { const g = csg; if (!g) return null; const u = (e.offsetX - g.x0) / g.sz, w = (e.offsetY - g.y0) / g.sz; return u < 0 || u > 1 || w < 0 || w > 1 ? null : [u * TAU - Math.PI, Math.PI - w * TAU]; };
+csc.addEventListener('pointerdown', e => {
+  const g = csg; if (!g) return;
+  for (const k of ['start', 'goal']) if (Math.hypot(e.offsetX - g.px(pl[k][0]), e.offsetY - g.py(pl[k][1])) < 16) { pl.drag = k; csc.setPointerCapture(e.pointerId); return; }
+});
+csc.addEventListener('pointermove', e => {
+  const q = csQ(e);
+  if (pl.drag && q) { pl[pl.drag] = snap(q); resetSearch(); pl.hover = null; drawPlan(); return; }
+  pl.hover = q; $('#hov').textContent = q ? `θ₁ ${Math.round(q[0] / D)}°, θ₂ ${Math.round(q[1] / D)}°, ${coll(...q) ? 'collision' : 'free'}` : '';
+  csc.style.cursor = q && ['start', 'goal'].some(k => Math.hypot(e.offsetX - csg.px(pl[k][0]), e.offsetY - csg.py(pl[k][1])) < 16) ? 'grab' : q ? 'crosshair' : 'default';
+  if (!dirty) dirty = requestAnimationFrame(() => { dirty = 0; drawWS(); drawCS(); });
+});
+csc.addEventListener('pointerleave', () => { pl.hover = null; $('#hov').textContent = ''; drawWS(); drawCS(); });
+csc.addEventListener('pointerup', () => { pl.drag = null; });
+csc.addEventListener('pointercancel', () => { pl.drag = null; });
+let obDrag = -1;
+wsc.addEventListener('pointerdown', e => {
+  if (!wsv) return; const x = wsv.wx(e.offsetX), y = wsv.wy(e.offsetY);
+  obDrag = pl.obs.findIndex(([ox, oy, R]) => Math.hypot(x - ox, y - oy) < R + 0.08);
+  if (obDrag >= 0) wsc.setPointerCapture(e.pointerId);
+});
+wsc.addEventListener('pointermove', e => {
+  if (!wsv) return; const x = wsv.wx(e.offsetX), y = wsv.wy(e.offsetY);
+  if (obDrag < 0) { wsc.style.cursor = pl.obs.some(([ox, oy, R]) => Math.hypot(x - ox, y - oy) < R + 0.08) ? 'grab' : 'default'; return; }
+  pl.obs[obDrag][0] = Math.max(-2, Math.min(2, x)); pl.obs[obDrag][1] = Math.max(-2, Math.min(2, y));
+  if (!dirty) dirty = requestAnimationFrame(() => { dirty = 0; cspace(); resetSearch(); drawPlan(); });
+});
+wsc.addEventListener('pointerup', () => { obDrag = -1; });
+wsc.addEventListener('pointercancel', () => { obDrag = -1; });
+
+for (const a in NAMES) $(`#a-${a}`).addEventListener('click', () => { pl.alg = a; resetSearch(true); drawPlan(); });
+$('#prun').addEventListener('click', () => {
+  if (!pl.S || pl.S.done) newS();
+  pl.running = !pl.running; if (pl.running && !raf) raf = requestAnimationFrame(loop); ui();
+});
+$('#pstep').addEventListener('click', () => { if (!pl.S) newS(); pl.running = false; if (!pl.S.done) pl.S.step(); afterStep(); drawPlan(); });
+$('#pfin').addEventListener('click', () => { pl.running = false; finish(); drawPlan(); });
+$('#pclr').addEventListener('click', () => { resetSearch(true); drawPlan(); });
+$('#pall').addEventListener('click', () => { pl.running = false; runAll(); });
+$('#pshort').addEventListener('click', shortcut);
+$('#pplay').addEventListener('click', play);
+$('#pspd').addEventListener('input', e => { pl.spd = +e.target.value; ui(); });
+$('#pw').addEventListener('input', e => { pl.w = +e.target.value; delete pl.results.wastar; if (pl.alg === 'wastar') resetSearch(true); drawPlan(); });
+$('#pN').addEventListener('change', e => { pl.N = +e.target.value; pl.start = snap(pl.start); pl.goal = snap(pl.goal); cspace(); resetSearch(); drawPlan(); });
+$('#pwrap').addEventListener('change', e => { pl.wrap = e.target.checked; resetSearch(); drawPlan(); });
+$('#padd').addEventListener('click', () => { pl.obs.push([-0.3 + Math.random() * 0.6, 1.45, 0.2]); cspace(); resetSearch(); drawPlan(); });
+$('#preset').addEventListener('click', () => { pl.obs = SCENE.obs.map(o => o.slice()); pl.N = 90; $('#pN').value = '90'; pl.start = SCENE.start.slice(); pl.goal = SCENE.goal.slice(); cspace(); resetSearch(); runAll(); });
+
+// ---------- start, resize and theme
+fkSync(); ikSync();
+cspace(); runAll();
+const redraw = () => { readColors(); drawFK(); drawIK(); drawPlan(); };
+const ro = new ResizeObserver(() => { drawFK(); drawIK(); drawPlan(); });
+[fkc, ikc, wsc, csc].forEach(cv => ro.observe(cv));
+const mo = new MutationObserver(redraw); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+document.fonts?.ready.then(redraw);
+}
+</script>
+</body>
+</html>
