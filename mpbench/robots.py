@@ -39,6 +39,11 @@ class RobotConfig:
     approach_axis: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))
     gripper_site: str | None = None   # attach a Robotiq 2F-85 at this site of the arm
     base_pos: np.ndarray = field(default_factory=lambda: np.zeros(3))   # where the arm is mounted
+    label: str = ""                   # display name in tables and the viewer (default: name)
+
+    @property
+    def title(self) -> str:
+        return self.label or self.name
 
     @property
     def gripper_xml(self) -> Path:
@@ -53,6 +58,7 @@ ROBOTS: dict[str, RobotConfig] = {
     # UFACTORY xArm7 with its gripper (7-DoF)
     "xarm7": RobotConfig(
         name="xarm7",
+        label="xArm7",
         scene_xml="ufactory_xarm7/scene.xml",
         joint_names=[f"joint{i}" for i in range(1, 8)],
         ee_body="xarm_gripper_base_link",
@@ -62,6 +68,7 @@ ROBOTS: dict[str, RobotConfig] = {
     # Franka Emika Panda with hand (7-DoF)
     "panda": RobotConfig(
         name="panda",
+        label="Panda",
         scene_xml="franka_emika_panda/scene.xml",
         joint_names=[f"joint{i}" for i in range(1, 8)],
         ee_body="hand",
@@ -74,6 +81,7 @@ ROBOTS: dict[str, RobotConfig] = {
     # Universal Robots UR5e (6-DoF)
     "ur5e": RobotConfig(
         name="ur5e",
+        label="UR5e",
         scene_xml="universal_robots_ur5e/scene.xml",
         joint_names=["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
                      "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"],
@@ -87,6 +95,7 @@ ROBOTS: dict[str, RobotConfig] = {
     # reach (the elbow cannot fold the wrist closer than ~0.41 m to the shoulder).
     "iiwa14": RobotConfig(
         name="iiwa14",
+        label="iiwa 14",
         scene_xml="kuka_iiwa_14/scene.xml",
         joint_names=[f"joint{i}" for i in range(1, 8)],
         ee_body="gripper_base",
@@ -98,6 +107,7 @@ ROBOTS: dict[str, RobotConfig] = {
     # Kinova Gen3 (7-DoF); its tool flange is Menagerie's pinch_site
     "gen3": RobotConfig(
         name="gen3",
+        label="Gen3",
         scene_xml="kinova_gen3/scene.xml",
         joint_names=[f"joint_{i}" for i in range(1, 8)],
         ee_body="gripper_base",

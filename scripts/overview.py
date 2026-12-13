@@ -12,7 +12,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-ROBOTS = [("xarm7", "xArm7"), ("panda", "Panda"), ("ur5e", "UR5e"), ("iiwa14", "iiwa 14"), ("gen3", "Gen3")]
+from mpbench.robots import ROBOTS as _CFG  # noqa: E402
+
+# every robot in mpbench/robots.py that has results/<robot>/, in that order
+ROBOTS = [(k, c.title) for k, c in _CFG.items()]
 SCENES = [("tabletop", "Tabletop"), ("shelf", "Shelf"), ("window", "Window")]
 PLANNERS = [("rrt", "RRT"), ("rrt_connect", "RRT-Connect"), ("rrt_star", "RRT*"), ("informed_rrt_star", "Informed RRT*"),
             ("prm", "PRM"), ("lazy_prm", "Lazy PRM"), ("stomp", "STOMP"), ("rrt_connect_stomp", "RRT-Connect + STOMP"),
@@ -99,7 +102,7 @@ def heatmap(cells, robots, path):
     INK, INK2 = "#191919", "#666666"
     cmap = LinearSegmentedColormap.from_list("cobalt", ["#eef2ff", "#9db1f5", "#1240e0", "#0a2584"])
     plt.rcParams.update({"font.size": 10, "text.color": INK, "axes.edgecolor": "none"})
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6.2), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(max(15, 3 * (1.9 + 0.62 * len(robots))), 6.2), sharey=True)
     for ax, (s, sn) in zip(axes, SCENES):
         M = np.full((len(PLANNERS), len(robots)), np.nan)
         for i, (p, _) in enumerate(PLANNERS):

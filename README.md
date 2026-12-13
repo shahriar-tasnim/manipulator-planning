@@ -30,7 +30,7 @@ From 1,245 benchmark runs and 600 executed post-processing runs:
 
 ## What's inside
 
-**Robots** (all from MuJoCo Menagerie; `--robot <name>` in every script)
+**Robots** (all from MuJoCo Menagerie; `--robot <name>` in every script; [add your own](#optional-try-a-different-robot))
 
 | robot | model | joints | tool |
 |---|---|---|---|
@@ -254,6 +254,76 @@ docs/               3D viewer (index.html + data/), 2D concepts (learn.html)
 * **Execution**: gravity compensation on the arm bodies and a velocity feed-forward term
   on the servo target (`ctrl = q_ref + kv/kp · qd_ref`).
 
+## Optional: try a different robot
+
+The planners work in joint space with any number of joints, and the scenes are tool
+positions solved with IK, so adding an arm is one config entry. Tests, benchmark,
+overview and 3D viewer all pick it up from there.
+
+**1. Get the model.** For an arm in [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)
+(for example `universal_robots_ur10e` or `franka_fr3`), add its folder name to the
+`git sparse-checkout set` line in `setup_assets.sh` and run `bash setup_assets.sh` again.
+For your own robot, use an MJCF file with a floor and a **position actuator on every arm
+joint** (execution drives the arm through those servos); convert a URDF to MJCF first and
+add the actuators.
+
+**2. Look up the names** of its joints, bodies, sites and home pose:
+
+```bash
+python -c "
+import mujoco; m = mujoco.MjModel.from_xml_path('third_party/mujoco_menagerie/universal_robots_ur10e/scene.xml')
+print('joints:', [m.joint(i).name for i in range(m.njnt)])
+print('bodies:', [m.body(i).name for i in range(m.nbody)])
+print('sites:', [(m.site(i).name, m.body(m.site_bodyid[i]).name, m.site_pos[i]) for i in range(m.nsite)])
+print('home:', m.key_qpos[0] if m.nkey else None)"
+```
+
+**3. Add a `RobotConfig`** to `ROBOTS` in `mpbench/robots.py`:
+
+```python
+"ur10e": RobotConfig(
+    name="ur10e",
+    label="UR10e",                                  # shown in tables and the viewer
+    scene_xml="universal_robots_ur10e/scene.xml",   # relative to Menagerie, or an absolute path
+    joint_names=["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
+                 "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"],
+    ee_body="gripper_base",                  # body the tool point is attached to
+    ee_offset=np.array([0.0, 0.0, 0.145]),   # tool point in that body's frame
+    home=np.array([-1.571, -1.571, 1.571, -1.571, -1.571, 0.0]),  # IK prefers solutions near this
+    gripper_site="attachment_site",          # optional: fit a Robotiq 2F-85 at this site
+    base_pos=np.array([0.0, 0.0, 0.0]),      # optional: mount offset in metres
+),
+```
+
+If the arm already has a hand, leave out `gripper_site` and point `ee_body`/`ee_offset` at
+the point between its fingers. Set `approach_axis` if the tool's pointing direction is not
+the body's z-axis.
+
+**4. Check it:**
+
+```bash
+python scripts/demo.py --robot ur10e --scene tabletop --planner rrt_connect --shortcut
+python scripts/view.py --robot ur10e --scene window --planner rrt_connect --shortcut
+pytest          # the scene tests cover every robot in robots.py
+```
+
+If loading stops with *"IK found no collision-free start/goal"*:
+* **bare wrist**: there is no gripper, so the wrist itself has to enter the cubby or window: set `gripper_site`;
+* **out of reach**: the targets are too close or too far for the arm: move it with `base_pos` (as for the iiwa 14);
+* **self-collision at rest**: neighbouring links touch. Contacts between the first link and its base are already excluded; add an `<exclude>` to the XML for other pairs.
+
+**5. Benchmark it and add it to the results and the viewer:**
+
+```bash
+python scripts/benchmark.py --robot ur10e --out results/ur10e           # ~12 min on 2 cores
+python scripts/compare_smoothing.py --robot ur10e --out results/ur10e   # ~3 min
+python scripts/overview.py                                              # tables + heatmap for all arms
+python scripts/export_web.py --robots ur10e                             # 3D viewer data (needs .[web])
+```
+
+The overview and the viewer read the robot list from `mpbench/robots.py` and
+`docs/data/robots/index.json`, so the new arm appears next to the others with no further changes.
+
 ## Extending it
 
 **A new planner:** subclass `Planner`, set `name` and `defaults`, implement
@@ -277,9 +347,7 @@ class MyPlanner(Planner):
 **A new scene:** write a function that adds boxes/cylinders and sets `start`/`goal` as
 `(position, approach_axis)`, then register it in `SCENES` (`mpbench/scenes.py`).
 
-**A new robot:** add a `RobotConfig` in `mpbench/robots.py` with the Menagerie scene path,
-joint names, end-effector body and tool offset (and `gripper_site` / `base_pos` if
-needed), and add its folder to `setup_assets.sh`. Planners work with any number of joints.
+**A new robot:** see [Optional: try a different robot](#optional-try-a-different-robot).
 
 ## Tests
 

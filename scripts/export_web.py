@@ -105,6 +105,15 @@ def export_robot(robot):
     return robot, path.stat().st_size
 
 
+def write_robot_index():
+    """docs/data/robots/index.json: every exported robot, in robots.py order,
+    so the viewer picks up a new arm without code changes."""
+    have = {p.stem for p in (OUT / "robots").glob("*.json") if p.stem != "index"}
+    order = [r for r in ROBOTS if r in have] + sorted(have - set(ROBOTS))
+    idx = [dict(name=r, label=ROBOTS[r].title if r in ROBOTS else r) for r in order]
+    (OUT / "robots" / "index.json").write_text(json.dumps(idx))
+
+
 # ------------------------------------------------------------------- scenes ---
 def export_scenes():
     out = {}
@@ -224,8 +233,10 @@ def main():
         with Pool(args.jobs) as pool:
             for msg in pool.imap_unordered(export_runs, jobs):
                 print(msg, flush=True)
+    write_robot_index()
     if args.only in (None, "results"):
-        export_results(robots)
+        # every robot with a benchmark, not only --robots, so adding one arm keeps the others
+        export_results([r for r in ROBOTS if (ROOT / "results" / r / "benchmark.csv").exists()])
         print("results.json written")
 
 

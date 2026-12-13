@@ -135,7 +135,10 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const $ = s => document.querySelector(s);
 const D = Math.PI / 180;
-const ROBOTS = [['xarm7', 'xArm7'], ['panda', 'Panda'], ['ur5e', 'UR5e'], ['iiwa14', 'iiwa 14'], ['gen3', 'Gen3']];
+let ROBOTS = [['xarm7', 'xArm7'], ['panda', 'Panda'], ['ur5e', 'UR5e'], ['iiwa14', 'iiwa 14'], ['gen3', 'Gen3']];
+// the exported robots (data/robots/index.json, written by scripts/export_web.py); the list above is the fallback
+{ const idx = await fetch('data/robots/index.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  if (Array.isArray(idx) && idx.length) ROBOTS = idx.map(r => [String(r.name), String(r.label || r.name)]); }
 const SCENES = [['tabletop', 'Tabletop'], ['shelf', 'Shelf'], ['window', 'Window']];
 const PLANNERS = [['rrt', 'RRT'], ['rrt_connect', 'RRT-Connect'], ['rrt_star', 'RRT*'], ['informed_rrt_star', 'Informed RRT*'], ['prm', 'PRM'], ['lazy_prm', 'Lazy PRM'], ['stomp', 'STOMP'], ['rrt_connect_stomp', 'RRT-Connect + STOMP'], ['dijkstra', 'Dijkstra'], ['astar', 'A*'], ['weighted_astar', 'Weighted A*']];
 const VARIANTS = [['raw', 'Raw'], ['shortcut', 'Shortcut'], ['stomp', 'Shortcut + STOMP']];
@@ -144,7 +147,7 @@ const S = { robot: 'xarm7', scene: 'shelf', planner: 'rrt_connect', variant: 'sh
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- page controls
-const segHTML = (list, key) => list.map(([k, v]) => `<button data-k="${k}" aria-pressed="${S[key] === k}">${v}</button>`).join('');
+const segHTML = (list, key) => list.map(([k, v]) => `<button data-k="${esc(k)}" aria-pressed="${S[key] === k}">${esc(v)}</button>`).join('');
 $('#robots').innerHTML = segHTML(ROBOTS, 'robot');
 $('#scenes').innerHTML = segHTML(SCENES, 'scene');
 $('#variants').innerHTML = segHTML(VARIANTS, 'variant');
@@ -361,11 +364,11 @@ function fromHash() {
 // ---------- results matrices
 function matrices() {
   if (!RES) return;
-  $('#mats').innerHTML = SCENES.map(([s, sn]) => `<div><h3>${sn}</h3><div class="scroll"><table class="mat"><thead><tr><th></th>${ROBOTS.map(r => `<th>${r[1]}</th>`).join('')}</tr></thead><tbody>${PLANNERS.map(([p, pn]) => `<tr><th>${pn}</th>${ROBOTS.map(([r]) => {
+  $('#mats').innerHTML = SCENES.map(([s, sn]) => `<div><h3>${sn}</h3><div class="scroll"><table class="mat"><thead><tr><th></th>${ROBOTS.map(r => `<th>${esc(r[1])}</th>`).join('')}</tr></thead><tbody>${PLANNERS.map(([p, pn]) => `<tr><th>${pn}</th>${ROBOTS.map(([r]) => {
     const c = RES[r] && RES[r].benchmark[`${s}/${p}`]; if (!c) return '<td></td>';
     const f = c.ok / c.n, bg = `color-mix(in srgb, var(--co2) ${Math.round(f * 85)}%, var(--zone))`, fg = f > 0.55 ? '#fff' : 'var(--ink)';
     const cur = r === S.robot && s === S.scene && p === S.planner;
-    return `<td><button data-c="${r}|${s}|${p}" style="background:${bg};color:${fg}" aria-current="${cur}" aria-label="${ROBOTS.find(x => x[0] === r)[1]}, ${sn}, ${pn}: ${c.ok} of ${c.n}">${c.ok}/${c.n}<small>${c.ok ? fmtT(c.time) : '–'}</small></button></td>`;
+    return `<td><button data-c="${esc(`${r}|${s}|${p}`)}" style="background:${bg};color:${fg}" aria-current="${cur}" aria-label="${esc(ROBOTS.find(x => x[0] === r)[1])}, ${sn}, ${pn}: ${c.ok} of ${c.n}">${c.ok}/${c.n}<small>${c.ok ? fmtT(c.time) : '–'}</small></button></td>`;
   }).join('')}</tr>`).join('')}</tbody></table></div></div>`).join('');
 }
 function smoothTable() {
