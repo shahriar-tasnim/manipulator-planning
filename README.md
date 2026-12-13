@@ -29,6 +29,47 @@ From 1,245 benchmark runs and 600 executed post-processing runs:
 * **Shortcutting beats STOMP as a smoother.** STOMP from the raw path was never shorter than shortcutting (0 of 150 paired queries) and its motions took 2.5× as long. Shortcutting first and then STOMP saved a median 0.7 % of path length for ~1.8 s of extra computation, against ~50 ms for shortcutting.
 * **No executed run touched an obstacle**, and the arms tracked their plans to within about 0.01 rad.
 
+## Who it's for
+
+This is a test bench, not a planner for a real robot: it doesn't drive hardware, talk to
+ROS/MoveIt or read sensors. It helps you understand planners and decide which one to use
+there. Pick the line that fits you:
+
+**Learning motion planning: nothing to install.** Open the
+[2D playground](https://shahriar-tasnim.github.io/manipulator-planning/learn.html): drag a
+6-joint arm, solve inverse kinematics, and watch Dijkstra give up in six dimensions while
+RRT-Connect finds a path in milliseconds. Then open the
+[3D viewer](https://shahriar-tasnim.github.io/manipulator-planning/) to see the same planners
+on five real arms, and click the results matrix to replay where each one fails. Both pages
+work as lecture demos.
+
+**Choosing a planner for your arm.** Benchmark the arm and a scene like your workcell, then
+take the winner and its settings to MoveIt or OMPL:
+
+```bash
+# your robot: see "Optional: try a different robot" below; your scene: see "Extending it"
+python scripts/benchmark.py --robot panda --scenes shelf --planners rrt_connect,lazy_prm --trials 30 --out results/mine
+```
+
+**Testing a new planner.** Write it as one class (see [Extending it](#extending-it)) and it
+gets the same collision checker, time limit, seeds and shortcutting as the 11 built in, so
+the comparison is fair from the first run. Add its name to `--planners` and read
+`results/mine/summary.md`, with 95% intervals.
+
+**Checking a claim, or scripting your own study.** Every run is one function call:
+
+```python
+from mpbench.scenes import load_scene
+from mpbench.pipeline import run
+
+scene = load_scene("shelf", "panda")
+out = run(scene, "rrt_connect", seed=0, time_limit=10, do_shortcut=True, do_execute=False)
+print(out.metrics["success"], out.metrics["time_to_first"], out.metrics["shortcut_length"])
+```
+
+Set `do_execute=True` to also run the path on the arm's servos in MuJoCo and get tracking
+error and contacts. Read the [Benchmark protocol](#benchmark-protocol) before quoting numbers.
+
 ## What's inside
 
 **Robots** (all from MuJoCo Menagerie; `--robot <name>` in every script; [add your own](#optional-try-a-different-robot))
