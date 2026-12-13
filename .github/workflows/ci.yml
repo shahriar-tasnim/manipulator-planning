@@ -29,5 +29,5 @@ jobs:
         run: bash setup_assets.sh
       - name: Run tests
         env:
-          MUJOCO_GL: egl
+          MUJOCO_GL: disable   # the tests never render; runners have no EGL
         run: pytest
