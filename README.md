@@ -287,6 +287,10 @@ needed), and add its folder to `setup_assets.sh`. Planners work with any number 
 pip install -e ".[dev]" && pytest
 ```
 
+With ROS 2 sourced, pytest also finds ROS's plugins; the two that break outside ROS's
+own Python (`launch_testing`, `launch_ros`) are switched off in `pyproject.toml`. If another
+one fails to load, run `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest`.
+
 The suite loads every arm in every scene (checking IK hits the targets), runs each planner
 family on the tabletop and checks the paths are collision-free, checks determinism, shortcutting
 and STOMP validity, and executes a plan in simulation without contact. GitHub Actions runs it

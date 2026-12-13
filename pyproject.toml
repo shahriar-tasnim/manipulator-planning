@@ -31,5 +31,6 @@ include = ["mpbench*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# a sourced ROS 2 install registers pytest plugins that need its own deps: skip them
+addopts = "-q -p no:launch_testing -p no:launch_ros"
 filterwarnings = ["ignore::UserWarning"]
